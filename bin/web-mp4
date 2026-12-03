@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# web-mp4 IN.mp4 OUT.mp4 — the website copy of a sweep: 1280 wide, denoised,
+# faststart, and CAPPED to a few MB whatever the clip holds.
+#
+# Why capped (2026-12-03): sweep size tracks noise, not content. A cloudy
+# hq16 night (every frame noise) made a 628 MB full-res and a 65 MB web copy;
+# crawlers pulled them and S3 egress hit the 100 GB/month budget. CRF alone
+# cannot bound that, so the bitrate ceiling is set from the clip's duration
+# to land near WEB_MP4_TARGET_MB (default 4), never above 3 Mbit/s. A clear
+# night comes in under the cap on CRF alone (hq16 11-12 glow: 3.8 MB); a noisy
+# one hits the cap and gets blockier noise, which is fine.
+#
+# Env: FFMPEG_PRESET (default medium), FFMPEG_THREADS (default 0 = auto),
+#      WEB_MP4_TARGET_MB (default 4).
+set -euo pipefail
+in=$1 out=$2
+[[ -s "$in" ]] || { echo "web-mp4: no input $in" >&2; exit 2; }
+target_mb=${WEB_MP4_TARGET_MB:-4}
+dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$in")
+# kbit/s for ~target_mb total, 92% of it for video headroom; clamp 300..3000.
+maxk=$(python3 -c "d=float('$dur' or 0) or 10; print(int(max(300, min(3000, $target_mb*8*1000*0.92/d))))")
+tmp="${out%.mp4}.part.mp4"
+ffmpeg -y -loglevel error -threads "${FFMPEG_THREADS:-0}" -i "$in" \
+    -vf "scale='min(1280,iw)':-2,hqdn3d=8:6:12:9" \
+    -c:v libx264 -pix_fmt yuv420p -crf 30 -maxrate "${maxk}k" -bufsize "$((maxk*2))k" \
+    -preset "${FFMPEG_PRESET:-medium}" -an -movflags +faststart "$tmp"
+mv -f "$tmp" "$out"
+echo "wrote $out ($(du -h "$out" | cut -f1), cap ${maxk}k, ${dur%.*}s)"
