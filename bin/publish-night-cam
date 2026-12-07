@@ -10,6 +10,7 @@
 #   publish-night-cam --camera eclipticam-v3w --night 2026-06-09 \
 #                     --no-sweep         # skip the (slow) sweep render
 #                     --no-publish       # leave artefacts on local disk only
+#                     --keep-frames      # keep sweep-*/ still dirs (backfill)
 set -euo pipefail
 
 CAMERA=""; NIGHT=""
@@ -21,6 +22,14 @@ WINDOW_MIN=10; STEP_MIN=1; FPS=60
 # are already rendered (line "Already-rendered frames are skipped unless
 # --force") — only the mp4 re-encode + web version are redone. ~2x faster.
 REUSE_FRAMES=0
+# Sweep still dirs (sweep-*/: frames/ + an inner sweep.mp4) are deleted once
+# their sweep-<name>.mp4 and -web.mp4 are built and pass ffprobe: hq16 alone
+# makes ~3 GB of them a night, and nothing reads them after the encode
+# (posters and web copies come from the mp4). --keep-frames (or KEEP_FRAMES=1)
+# keeps them for a deliberate backfill that will --reuse-frames. A dir holding
+# a .keep file is never deleted (astrocam 2026-07-07/sweep-colour is
+# make-epoch-graticule's reference frame). astro-storage, 2026-12-07.
+KEEP_FRAMES="${KEEP_FRAMES:-0}"
 AUTO_START_STOPS=12; AUTO_END_STOPS=13
 # detrans render resolution: n×n sum-bin of the (now full-res 4608×2592)
 # capture. Full res is ~4h/night on the Pi and shows undistort moiré on
@@ -49,6 +58,7 @@ while [[ $# -gt 0 ]]; do
         --web-only)      WEB_ONLY=1;         shift;;
         --no-publish)    NO_PUBLISH=1;       shift;;
         --reuse-frames)  REUSE_FRAMES=1;     shift;;
+        --keep-frames)   KEEP_FRAMES=1;      shift;;
         --window-min)    WINDOW_MIN="$2";    shift 2;;
         --step-min)      STEP_MIN="$2";      shift 2;;
         --jobs)          JOBS="$2";          shift 2;;
@@ -531,6 +541,34 @@ print(f'{m // 60:02d}:{m % 60:02d}:00')" "$SWEEP_START" "$SWEEP_END") || return 
         make_web "${night_dir}/sweep-${s}.mp4" \
                  "${night_dir}/sweep-${s}-web.mp4"
     done
+
+    # Free the sweep still dirs once their videos are safe (see KEEP_FRAMES).
+    # rm, not trash: they are regenerable encode intermediates (the mp4 is the
+    # product), and ~/.trash is on another filesystem from bigstore/the SSD.
+    mp4_ok () {  # non-empty and ffprobe reads a positive duration
+        local d
+        [[ -s "$1" ]] || return 1
+        d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" 2>/dev/null) || return 1
+        awk -v d="$d" 'BEGIN { exit !(d + 0 > 0) }'
+    }
+    if [[ "$KEEP_FRAMES" -eq 1 ]]; then
+        echo "--- sweep still dirs kept (--keep-frames)"
+    else
+        for sd in "${night_dir}"/sweep-*/; do
+            sd="${sd%/}"
+            [[ -d "$sd" && ! -L "$sd" ]] || continue
+            if [[ -e "$sd/.keep" ]] || \
+               [[ "$CAMERA" == "astrocam" && "$NIGHT" == "2026-07-07" && "${sd##*/}" == "sweep-colour" ]]; then
+                echo "kept $sd (.keep / graticule reference)"; continue
+            fi
+            if mp4_ok "$sd.mp4" && mp4_ok "$sd-web.mp4"; then
+                sz=$(du -sh "$sd" 2>/dev/null | cut -f1)
+                rm -rf -- "$sd" && echo "freed $sd ($sz; $(basename "$sd").mp4 + -web verified)"
+            else
+                echo "kept $sd: $(basename "$sd").mp4 or -web.mp4 missing or unreadable"
+            fi
+        done
+    fi
 fi
 
 # --- 2a. night still: hqfs's whole night derotated about the pole, and what it
