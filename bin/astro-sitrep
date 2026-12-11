@@ -382,6 +382,18 @@ def build(nights_n: int, with_s3: bool) -> dict:
                 continue            # retired/occasional: list only nights it actually ran
             recs.append(night_record(cam, expected, n, cfg, runs, live,
                                      (pub or {}).get(n, []) if pub is not None else None, t))
+        # a run in progress outranks anything the files say (a pre-ledger run
+        # has a summary.json long before it finishes)
+        for r in recs:
+            live_job = next((j for j in running if j.get("camera") == cam
+                             and j.get("night") == r["night"]
+                             and j["job"] == "publish-night-cam"), None)
+            if live_job:
+                r["status"] = "running"
+                r["started_utc"] = live_job["started_utc"]
+                r["reason"] = "in progress" + (f" ({live_job['step']})" if live_job.get("step") else "")
+                for k in ("rc", "ended_utc"):
+                    r.pop(k, None)
         pubcam = cam[:-4] if cam.endswith("-v3w") else cam[:-3] if cam.endswith("-v1") else cam
         cams.append({"camera": cam, "public_camera": pubcam, "expected_nightly": expected,
                      "processing_host": phost, "nights": recs})
