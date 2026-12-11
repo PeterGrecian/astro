@@ -457,6 +457,11 @@ def cmd_clean(a):
         with open(a.times_out, "w") as f:
             f.writelines(fr[i][0].strftime("%H:%M:%S") + "\n" for i in idx)
     ok = mins >= a.min_minutes
+    if a.json_out:   # astro-sitrep's cloud figure: minutes of clear-sky-quality dark frames
+        Path(a.json_out).write_text(json.dumps({
+            "night": a.night, "camera": CAMERA, "n_clean": n, "exptime_s": EXPTIME_S,
+            "clean_min": round(mins, 1), "min_minutes": a.min_minutes, "ok": ok,
+            "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}, indent=1))
     print(f"{a.night}: {n} clean frames of {EXPTIME_S:g} s = {mins:.0f} min "
           f"({'enough' if ok else 'too few'}; need {a.min_minutes:g})")
     sys.exit(0 if ok else 1)
@@ -974,6 +979,7 @@ def main():
     c.add_argument("night"); c.add_argument("--glow", required=True)
     c.add_argument("--max-ratio", type=float, default=1.5)
     c.add_argument("--min-minutes", type=float, default=30, help="clean exposure needed, minutes")
+    c.add_argument("--json-out", help="also write the count as JSON here (clean-gate.json, read by astro-sitrep)")
     c.add_argument("--times", type=int, default=0, metavar="N",
                    help="also write N clean frame times (UTC HH:MM:SS, spread evenly) to --times-out")
     c.add_argument("--times-out", default="/dev/stdout")

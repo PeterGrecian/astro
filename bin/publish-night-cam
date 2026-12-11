@@ -110,6 +110,26 @@ PY="${ASTRO_VENV_PY:-$REPO/.venv/bin/python}"
 
 echo "=== publish-night-cam ${CAMERA} ${NIGHT} ==="
 
+# --- run ledger: one "start" and one "end" JSON line per run, per host.
+# bin/astro-sitrep reads it for rc, mode and reason; a start with no end and
+# a dead pid is a run that was killed (outage, OOM, power). Best effort: a
+# ledger that cannot be written never fails the run.
+RUNS_LEDGER="${ASTRO_RUNS_LEDGER:-$HOME/.local/state/astro/runs.jsonl}"
+mkdir -p "$(dirname "$RUNS_LEDGER")" 2>/dev/null || true
+RUN_ID="$(hostname -s)-$$-$(date -u +%s)"
+RUN_MODE=full
+[[ "${SKIP_NIGHTLY:-0}" -eq 1 ]] && RUN_MODE=skip-nightly
+[[ "${DEROT_ONLY:-0}" -eq 1 ]] && RUN_MODE=derot-only
+[[ "$WEB_ONLY" -eq 1 ]] && RUN_MODE=web-only
+RUN_REASON=""
+_ledger () {  # $1 = start|end, $2 = extra JSON members (leading comma)
+    printf '{"event":"%s","run":"%s","job":"publish-night-cam","camera":"%s","night":"%s","host":"%s","pid":%d,"mode":"%s","utc":"%s"%s}\n' \
+        "$1" "$RUN_ID" "$CAMERA" "$NIGHT" "$(hostname -s)" "$$" "$RUN_MODE" \
+        "$(date -u +%FT%TZ)" "${2:-}" >> "$RUNS_LEDGER" 2>/dev/null || true
+}
+trap '_rc=$?; _ledger end ",\"rc\":$_rc,\"reason\":\"${RUN_REASON//\"/}\""' EXIT
+_ledger start
+
 # --- 1. nightly-cam: stacks + brightness + summary -------------------
 # WEB_ONLY (backfill): the stacks + full-res sweep mp4s already exist on disk;
 # only the web mp4s are new. Skip nightly-cam AND the sweep render entirely;
@@ -125,6 +145,7 @@ if [[ "$WEB_ONLY" -eq 0 && "${SKIP_NIGHTLY:-0}" -ne 1 ]]; then
     echo "--- nightly-cam"
     if ! "$PY" "$HERE/nightly-cam" --camera "$CAMERA" --night "$NIGHT" --no-derot; then
         echo "nightly-cam produced nothing for ${CAMERA} $NIGHT; skipping sweep + publish"
+        RUN_REASON="no frames"
         exit 0
     fi
 else
@@ -347,7 +368,8 @@ if [[ "$NO_SWEEP" -eq 0 ]]; then
             local cam="${night_dir}/skyglow-cammodel.json" t
             # cloud gate: under half an hour of clean frames, no derot (the
             # refine finds no stars anyway; 10-08 had 1 of 370)
-            "$PY" "$HERE/derot-sky" clean "$NIGHT" --glow "$glow" || return 1
+            "$PY" "$HERE/derot-sky" clean "$NIGHT" --glow "$glow" \
+                --json-out "${night_dir}/clean-gate.json" || return 1
             if [[ ! -s "$cam" ]]; then
                 # pointing refine on a frame near local midnight; first one that
                 # fits (a cloudy frame finds too few stars) wins. Then frames from
@@ -458,7 +480,8 @@ print(f'{m // 60:02d}:{m % 60:02d}:00')" "$SWEEP_START" "$SWEEP_END") || return 
                 echo "glow sweep FAILED; continuing without it"
             fi
         elif [[ -s "${night_dir}/skyglow-model.npz" ]] \
-                && "$PY" "$HERE/derot-sky" clean "$NIGHT" --glow "${night_dir}/skyglow-model.npz"; then
+                && "$PY" "$HERE/derot-sky" clean "$NIGHT" --glow "${night_dir}/skyglow-model.npz" \
+                       --json-out "${night_dir}/clean-gate.json"; then
             echo "--- glow sweep (glow-subtracted, foreground masked)"
             if "$PY" "$HERE/diff-sweep" --camera "$CAMERA" --night "$NIGHT" \
                     --sweep-start "$SWEEP_START" --sweep-end "$SWEEP_END" \

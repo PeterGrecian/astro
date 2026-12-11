@@ -1,0 +1,516 @@
+#!/usr/bin/env python3
+"""astro-sitrep — what the astro pipeline is doing, has done, and will do next.
+
+Run on muppet (bigstore is local there; eclipticam is asked over ssh).
+
+    astro-sitrep                 # human report (fits a 76-column pane)
+    astro-sitrep --json          # the sitrep JSON on stdout
+    astro-sitrep --publish       # also write it to S3 (the /astro sitrep reads it)
+    astro-sitrep --nights 14     # history depth per camera (default 10)
+
+S3: s3://astro-berrylands-eu-west-1/state/pipeline/sitrep.json, schema 1.
+Written by muppet's astro-sitrep.timer (every 15 min) and at the end of
+each muppet publish-night-cam run.
+
+  running[]   job, camera?, night?, host, started_utc, elapsed_s, step?
+  queued[]    job, camera?, night?, host, due_utc?, note?
+  cameras[]   camera, public_camera, expected_nightly, processing_host,
+              nights[] newest first:
+                night, status ok|running|queued|failed|skipped|missing,
+                rc?, reason?, started_utc?, ended_utc?, stages[],
+                n_frames?, n_stacked?, share_stacked?, clean_min?,
+                sky clear|partial|cloudy|unknown, sky_source
+                clean_gate|verdict|none, published[]
+
+Sources, in order of trust: the run ledger (~/.local/state/astro/runs.jsonl
+on each host, written by publish-night-cam since 2026-12-11: rc, mode,
+reason; a start with no end and a dead pid = killed), derot-after-ship's
+marker files (.derot-done / .hq16-done hold "rc=N"), the night dir
+(summary.json, clean-gate.json), and the S3 listing (what was published).
+
+Cloudiness: n_stacked is NOT a clear-sky share. nightly-cam stacks frames
+whose brightness sits near the darkest window's, so steady dark overcast
+stacks 100%. `sky` comes from the derot-sky clean gate (minutes of dark
+frames whose noise matches clear sky) where it ran, else nightly-cam's
+verdict (lax: sky_clear_max_stops). share_stacked is carried as information.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from astro.config import CameraConfig          # noqa: E402
+from astro.frames import night_output_dir      # noqa: E402
+
+BUCKET = "astro-berrylands-eu-west-1"
+SITREP_KEY = "state/pipeline/sitrep.json"
+LEDGER = "~/.local/state/astro/runs.jsonl"
+
+# Which cameras the site should expect a night from, and where each one's
+# nightly run happens. Retired / occasional cameras are listed with
+# expected_nightly False so a missing night is not flagged late.
+CAMERAS = [
+    # camera            expected  host (nightly run)  ledger hosts
+    ("astrocam",        True,  "muppet",     ["muppet"]),
+    ("xoverpi",         True,  "muppet",     ["muppet"]),
+    ("eclipticam-v3w",  True,  "eclipticam", ["eclipticam", "muppet"]),
+    ("eclipticam-hq16", True,  "muppet",     ["muppet"]),
+    ("eclipticam-v1",   False, "eclipticam", ["eclipticam"]),
+    ("canon",           False, "muppet",     ["muppet"]),
+]
+# derot-after-ship's markers (on bigstore night/<n>/): camera -> marker file
+MARKERS = {"eclipticam-v3w": ".derot-done", "eclipticam-hq16": ".hq16-done"}
+SHIP_ROOT = Path("~/eclipticam-frames/night").expanduser()
+# clean-gate minutes -> sky. 30 is the pipeline's own derot gate.
+CLEAR_MIN, PARTIAL_MIN = 180.0, 30.0
+
+JOB_RE = r"bin/(publish-night-cam|derot-after-ship|eclipticam-ship-night|nightly-cam|astro-sync|" \
+         r"window-stack-sweep|detrans-sweep|diff-sweep|derot-sky|derot-annotate|web-mp4|render-fan|" \
+         r"night-still|combined-brightness|build-calendar-index)"
+TOP_JOBS = {"publish-night-cam", "derot-after-ship", "eclipticam-ship-night", "astro-sync"}
+TIMERS = ["derot-after-ship.timer", "astro-sync.timer", "eclipticam-ship-night.timer",
+          "astro-sitrep.timer"]
+
+# One shell round trip per host: processes, ledger tail, timers, SSD nights.
+PROBE = r"""
+echo '##PS'
+ps -eo pid=,ppid=,etimes=,args= | grep -E '%(re)s' | grep -v -e grep -e astro-sitrep
+echo '##LEDGER'
+tail -n 2000 %(ledger)s 2>/dev/null
+echo '##TIMERS'
+for t in %(timers)s; do
+  v=$(systemctl show -p NextElapseUSecRealtime --value "$t" 2>/dev/null)
+  l=$(systemctl show -p LastTriggerUSec --value "$t" 2>/dev/null)
+  a=$(systemctl show -p ActiveState --value "$t" 2>/dev/null)
+  [ "$a" = active ] || continue
+  n=$([ -n "$v" ] && date -u -d "$v" +%%FT%%TZ 2>/dev/null)
+  p=$([ -n "$l" ] && [ "$l" != n/a ] && date -u -d "$l" +%%FT%%TZ 2>/dev/null)
+  echo "$t ${n:--} ${p:--}"
+done
+echo '##SSD'
+ls /mnt/ssd/eclipticam-frames/night 2>/dev/null
+echo '##END'
+"""
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ") if dt else None
+
+
+def parse_iso(s: str | None) -> datetime | None:
+    if not s or s == "-":
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def probe(host: str) -> dict:
+    """Run PROBE locally or over ssh; return its sections (None if unreachable)."""
+    script = PROBE % {"re": JOB_RE, "ledger": LEDGER, "timers": " ".join(TIMERS)}
+    local = host == socket.gethostname().split(".")[0]
+    cmd = ["bash", "-c", script] if local else \
+        ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", host, "bash -s"]
+    try:
+        r = subprocess.run(cmd, input=None if local else script, capture_output=True,
+                           text=True, timeout=40)
+    except subprocess.TimeoutExpired:
+        return {"host": host, "ok": False, "error": "timeout"}
+    if "##END" not in r.stdout:
+        return {"host": host, "ok": False, "error": (r.stderr.strip() or "no reply")[-200:]}
+    sec, cur = {}, None
+    for line in r.stdout.splitlines():
+        if line.startswith("##"):
+            cur = line[2:]
+            sec[cur] = []
+        elif cur:
+            sec[cur].append(line)
+    return {"host": host, "ok": True, **sec}
+
+
+def arg_of(args: list[str], flag: str) -> str | None:
+    return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else None
+
+
+def running_jobs(p: dict, t: datetime) -> tuple[list[dict], set[int]]:
+    """Top-level jobs on host p, each with its deepest live step."""
+    procs = {}
+    for line in p.get("PS", []):
+        f = line.split(None, 3)
+        if len(f) < 4:
+            continue
+        pid, ppid, et, args = int(f[0]), int(f[1]), int(f[2]), f[3]
+        m = re.search(JOB_RE, args)
+        if m:
+            procs[pid] = (ppid, et, m.group(1), args.split())
+    out, pids = [], set(procs)
+    for pid, (ppid, et, name, argv) in procs.items():
+        if name not in TOP_JOBS:
+            continue
+        # a publish-night-cam started by derot-after-ship is listed under its own name
+        steps = []
+        for cpid, (cpp, cet, cname, _) in procs.items():
+            q, hops = cpp, 0
+            while q and q not in (pid,) and q in procs and hops < 6:
+                q, hops = procs[q][0], hops + 1
+            if q == pid and cname not in TOP_JOBS:
+                steps.append((cet, cname))
+        j = {"job": name, "host": p["host"], "pid": pid,
+             "started_utc": iso(t - timedelta(seconds=et)), "elapsed_s": et}
+        cam, night = arg_of(argv, "--camera"), arg_of(argv, "--night")
+        if cam:
+            j["camera"] = cam
+        if night:
+            j["night"] = night
+        if steps:
+            j["step"] = min(steps)[1]       # the most recently started child
+        out.append(j)
+    return sorted(out, key=lambda j: j["started_utc"] or ""), pids
+
+
+def ledger_runs(p: dict) -> dict[tuple[str, str], list[dict]]:
+    """(camera, night) -> runs [{start, end?, ...}] oldest first."""
+    runs: dict[str, dict] = {}
+    for line in p.get("LEDGER", []):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        r = runs.setdefault(e.get("run", ""), {"host": p["host"]})
+        if e.get("event") == "start":
+            r.update(camera=e.get("camera"), night=e.get("night"), mode=e.get("mode"),
+                     pid=e.get("pid"), started_utc=e.get("utc"))
+        elif e.get("event") == "end":
+            r.update(camera=e.get("camera"), night=e.get("night"), mode=e.get("mode"),
+                     ended_utc=e.get("utc"), rc=e.get("rc"), reason=e.get("reason") or None)
+    by: dict[tuple[str, str], list[dict]] = {}
+    for r in runs.values():
+        if r.get("camera") and r.get("night"):
+            by.setdefault((r["camera"], r["night"]), []).append(r)
+    for v in by.values():
+        v.sort(key=lambda r: r.get("started_utc") or r.get("ended_utc") or "")
+    return by
+
+
+def s3_published(cfg, nights: list[str]) -> dict[str, list[str]]:
+    """night -> published file names, one paginated listing per camera."""
+    try:
+        import boto3
+        s3 = boto3.client("s3")
+        prefix = cfg.s3["prefix"].strip("/")
+        out: dict[str, list[str]] = {}
+        pag = s3.get_paginator("list_objects_v2")
+        for page in pag.paginate(Bucket=cfg.s3["bucket"], Prefix=prefix + "/",
+                                 StartAfter=f"{prefix}/{min(nights)}"):
+            for o in page.get("Contents", []):
+                rest = o["Key"][len(prefix) + 1:].split("/", 1)
+                if len(rest) == 2 and rest[0] in nights:
+                    out.setdefault(rest[0], []).append(rest[1])
+        return out
+    except Exception as e:  # noqa: BLE001 - the sitrep must still be written
+        print(f"astro-sitrep: s3 listing for {cfg.name} failed: {e}", file=sys.stderr)
+        return {}
+
+
+def read_json(p: Path) -> dict | None:
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def sky_of(clean: dict | None, summary: dict | None) -> tuple[str, str]:
+    if clean and clean.get("clean_min") is not None:
+        m = float(clean["clean_min"])
+        return ("clear" if m >= CLEAR_MIN else "partial" if m >= PARTIAL_MIN else "cloudy"), "clean_gate"
+    v = (summary or {}).get("verdict")
+    if v in ("clear", "cloudy"):
+        return v, "verdict"
+    return "unknown", "none"
+
+
+def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
+                 live: dict[str, set[int]], published: list[str] | None,
+                 t: datetime) -> dict:
+    nd = night_output_dir(cfg, night)
+    summary = read_json(nd / "summary.json")
+    clean = read_json(nd / "clean-gate.json")
+    rec: dict = {"night": night}
+    stages = []
+    for r in runs:
+        st = {"job": "publish-night-cam", "mode": r.get("mode"), "host": r["host"],
+              "started_utc": r.get("started_utc"), "ended_utc": r.get("ended_utc"),
+              "rc": r.get("rc"), "reason": r.get("reason")}
+        if r.get("ended_utc") is None:
+            alive = r.get("pid") in live.get(r["host"], set()) if r["host"] in live else None
+            st["status"] = "running" if alive or alive is None else "failed"
+            if alive is False:
+                st["reason"] = "interrupted: no end record and the process is gone (killed, OOM, outage)"
+        elif r.get("rc"):
+            st["status"] = "failed"
+        elif r.get("reason") == "no frames":
+            st["status"] = "skipped"
+        else:
+            st["status"] = "ok"
+        stages.append(st)
+    mk = MARKERS.get(cam)
+    if mk:
+        m = SHIP_ROOT / night / mk
+        try:
+            txt = m.read_text().split()
+            rc = int(txt[0].split("=")[1])
+            if not any(s["host"] == "muppet" for s in stages):     # pre-ledger
+                stages.append({"job": "derot-after-ship", "host": "muppet", "rc": rc,
+                               "ended_utc": txt[1] if len(txt) > 1 else None,
+                               "status": "ok" if rc == 0 else "failed",
+                               "reason": None if rc == 0 else f"derot-after-ship rc={rc}"})
+        except (OSError, IndexError, ValueError):
+            pass
+    if summary:
+        nf, ns = summary.get("n_frames"), summary.get("n_stacked")
+        rec.update(n_frames=nf, n_stacked=ns,
+                   share_stacked=round(ns / nf, 3) if nf and ns is not None else None)
+    if clean:
+        rec["clean_min"] = clean.get("clean_min")
+    rec["sky"], rec["sky_source"] = sky_of(clean, summary)
+
+    # status: the latest stage wins on its own night's question, but any
+    # stage that failed and was not followed by a success keeps it failed
+    if stages:
+        last = stages[-1]
+        rec["status"] = last["status"]
+        for k in ("rc", "reason", "started_utc", "ended_utc"):
+            if last.get(k) is not None:
+                rec[k] = last[k]
+        if rec["status"] == "ok" and any(s["status"] == "failed" for s in stages[:-1]) \
+                and cam == "eclipticam-v3w" and last.get("mode") == "derot-only" \
+                and stages[0]["status"] == "failed":
+            rec["status"], rec["reason"] = "failed", "Pi run failed; derot ran"
+    elif summary:
+        rec["status"] = "ok"
+        rec["reason"] = "no ledger entry (before 2026-12-11); summary.json present"
+        rec["ended_utc"] = summary.get("generated_utc")
+    elif published:
+        rec["status"] = "ok"
+        rec["reason"] = "published; the local night dir has since been culled"
+    else:
+        hours = [p for p in nd.iterdir() if p.is_dir() and p.name.isdigit()] \
+            if nd.is_dir() else []
+        fresh = night >= (t - timedelta(days=1, hours=12)).date().isoformat()
+        if hours and fresh:
+            rec["status"], rec["reason"] = "queued", "frames in, its run has not started yet"
+        elif hours:
+            rec["status"], rec["reason"] = "missing", "frames present, never processed"
+        else:
+            rec["status"] = "missing"
+            rec["reason"] = ("no night dir and nothing published (not captured, or culled)"
+                             if not nd.exists() else "no frames")
+        if not expected:
+            rec["status"] = "skipped"
+    if cam == "eclipticam-v3w" and not (SHIP_ROOT / night / ".shipped").exists():
+        rec.setdefault("note", "not shipped to bigstore yet; figures appear after the ship")
+    rec["stages"] = stages
+    if published is not None:
+        rec["published"] = sorted(n for n in published if not n.endswith(".privacy-ok"))
+    return rec
+
+
+def dawn_after(cam: str, t: datetime, alt_deg: float = -6.0) -> datetime | None:
+    """Next time the Sun climbs through alt_deg (the dawn dispatch), 2-min steps."""
+    try:
+        from astro.state import sun_altitude_deg
+        loc = json.loads((REPO / cam.split("-")[0] / "location.json").read_text())
+        lat, lon = loc["lat_deg"], loc["lon_deg"]
+        prev = sun_altitude_deg(lat, lon, t)
+        for k in range(1, 24 * 30 + 1):
+            w = t + timedelta(minutes=2 * k)
+            a = sun_altitude_deg(lat, lon, w)
+            if prev < alt_deg <= a:
+                return w
+            prev = a
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def build(nights_n: int, with_s3: bool) -> dict:
+    t = now_utc()
+    hosts = {h: probe(h) for h in ("muppet", "eclipticam")}
+    running, live = [], {}
+    for h, p in hosts.items():
+        if p["ok"]:
+            jobs, pids = running_jobs(p, t)
+            running += jobs
+            live[h] = pids
+    ledgers = {h: ledger_runs(p) for h, p in hosts.items() if p["ok"]}
+
+    # nights: the last nights_n completed nights (a night is dated by its
+    # evening and completes at the next dawn)
+    today = t.date()
+    nights = [(today - timedelta(days=d)).isoformat() for d in range(1, nights_n + 1)]
+
+    cams = []
+    queued = []
+    for cam, expected, phost, lhosts in CAMERAS:
+        try:
+            cfg = CameraConfig.load(cam)
+        except FileNotFoundError:
+            continue
+        pub = s3_published(cfg, nights) if with_s3 and cfg.s3 else None
+        recs = []
+        for n in nights:
+            runs = []
+            for h in lhosts:
+                runs += ledgers.get(h, {}).get((cam, n), [])
+            runs.sort(key=lambda r: r.get("started_utc") or "")
+            if not expected and not runs:
+                continue            # retired/occasional: list only nights it actually ran
+            recs.append(night_record(cam, expected, n, cfg, runs, live,
+                                     (pub or {}).get(n, []) if pub is not None else None, t))
+        pubcam = cam[:-4] if cam.endswith("-v3w") else cam[:-3] if cam.endswith("-v1") else cam
+        cams.append({"camera": cam, "public_camera": pubcam, "expected_nightly": expected,
+                     "processing_host": phost, "nights": recs})
+        # tonight's dawn run
+        if expected and cam != "eclipticam-hq16":
+            d = dawn_after(cam, t)
+            if d and not any(j.get("camera") == cam and j["job"] == "publish-night-cam"
+                             for j in running):
+                tonight = (d - timedelta(hours=12)).date().isoformat()
+                queued.append({"job": "dawn-publish", "camera": cam, "night": tonight,
+                               "host": phost, "due_utc": iso(d),
+                               "note": "astro-process fires when the camera's dawn window "
+                                       "completes (Sun about -6 deg)"})
+
+    # after-ship work and the ship itself
+    mp, ep = hosts["muppet"], hosts["eclipticam"]
+    tim = {}
+    for h, p in hosts.items():
+        for line in p.get("TIMERS", []) if p["ok"] else []:
+            f = line.split()
+            if len(f) == 3:
+                tim[(h, f[0])] = (parse_iso(f[1]), parse_iso(f[2]))
+    pend = {}
+    for cam, mk in MARKERS.items():
+        for d in range(1, 5):
+            n = (today - timedelta(days=d)).isoformat()
+            if (SHIP_ROOT / n / ".shipped").exists() and not (SHIP_ROOT / n / mk).exists():
+                pend.setdefault(cam, []).append(n)
+    nxt = tim.get(("muppet", "derot-after-ship.timer"), (None, None))[0]
+    for cam, ns in pend.items():
+        for n in sorted(ns):
+            queued.append({"job": "derot-after-ship", "camera": cam, "night": n, "host": "muppet",
+                           "due_utc": iso(nxt), "note": "shipped, waiting for the hourly timer "
+                           "(it yields while another publish runs)"})
+    if ep["ok"]:
+        ssd = [n for n in ep.get("SSD", []) if re.fullmatch(r"\d{4}-\d\d-\d\d", n)]
+        tonight = (t - timedelta(hours=12)).date().isoformat()
+        backlog = [n for n in ssd if n < tonight and not (SHIP_ROOT / n / ".shipped").exists()]
+        ship_next = tim.get(("eclipticam", "eclipticam-ship-night.timer"), (None, None))[0]
+        if backlog:
+            queued.append({"job": "ship-night", "host": "eclipticam", "nights": backlog,
+                           "due_utc": iso(ship_next),
+                           "note": f"{len(backlog)} night(s) on the Pi SSD not yet on bigstore"})
+    for h, p in hosts.items():
+        nt = tim.get((h, "astro-sync.timer"), (None, None))[0]
+        if nt:
+            queued.append({"job": "astro-sync", "host": h, "due_utc": iso(nt),
+                           "note": "git pull of ~/astro"})
+    queued.sort(key=lambda q: q.get("due_utc") or "9999")
+
+    try:
+        rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=5).stdout.strip() or None
+    except Exception:  # noqa: BLE001
+        rev = None
+    return {"schema": 1, "generated_utc": iso(t), "host": socket.gethostname().split(".")[0],
+            "astro_rev": rev,
+            "hosts": [{"host": h, "reachable": p["ok"], **({} if p["ok"] else {"error": p.get("error")})}
+                      for h, p in hosts.items()],
+            "sky_rule": {"clean_gate_min": {"clear": CLEAR_MIN, "partial": PARTIAL_MIN},
+                         "note": "share_stacked is not a cloud measure; use sky"},
+            "running": running, "queued": queued, "cameras": cams}
+
+
+def london(s: str | None) -> str:
+    dt = parse_iso(s)
+    if not dt:
+        return "-"
+    from zoneinfo import ZoneInfo
+    return dt.astimezone(ZoneInfo("Europe/London")).strftime("%a %H:%M")
+
+
+def human(sr: dict) -> str:
+    L = [f"astro sitrep  {london(sr['generated_utc'])} (London)  astro {sr['astro_rev']}"]
+    for h in sr["hosts"]:
+        if not h["reachable"]:
+            L.append(f"  !! {h['host']} unreachable: {h.get('error')}")
+    L.append("\nRUNNING")
+    for j in sr["running"] or []:
+        what = " ".join(x for x in (j.get("camera"), j.get("night")) if x)
+        L.append(f"  {j['job']:<18} {what:<27} {j['host']:<10} "
+                 f"{j['elapsed_s'] // 60:>4}m" + (f"  {j['step']}" if j.get("step") else ""))
+    if not sr["running"]:
+        L.append("  (nothing)")
+    L.append("\nQUEUED / DUE")
+    for q in sr["queued"]:
+        what = q.get("camera") or ""
+        what += f" {q['night']}" if q.get("night") else ""
+        what += f" {len(q['nights'])} nights" if q.get("nights") else ""
+        L.append(f"  {london(q.get('due_utc')):<9} {q['job']:<16} {what:<27} {q['host']}")
+    L.append("\nRECENT  (status sky clean-min frames)")
+    mark = {"ok": ".", "running": ">", "queued": "q", "failed": "X", "skipped": "-",
+            "missing": "?"}
+    for c in sr["cameras"]:
+        if not c["nights"]:
+            continue
+        row = "".join(mark.get(n["status"], "?") for n in reversed(c["nights"]))
+        L.append(f"  {c['camera']:<16} {row}   (oldest..newest)")
+        for n in c["nights"]:
+            if n["status"] in ("failed", "missing", "running") or n.get("rc"):
+                L.append(f"    {n['night']} {n['status']:<7} rc={n.get('rc', '-')}  "
+                         f"{(n.get('reason') or '')[:44]}")
+        last = next((n for n in c["nights"] if n["status"] == "ok"), c["nights"][0])
+        cm = last.get("clean_min")
+        L.append(f"    last {last['night']}: {last['status']}, sky {last['sky']} "
+                 f"({last['sky_source']}{', %g min' % cm if cm is not None else ''}), "
+                 f"{last.get('n_frames') or '-'} frames")
+    return "\n".join(L)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json", action="store_true", help="print the JSON")
+    ap.add_argument("--publish", action="store_true", help=f"write s3://{BUCKET}/{SITREP_KEY}")
+    ap.add_argument("--nights", type=int, default=10)
+    ap.add_argument("--no-s3", action="store_true", help="skip the S3 listing (no 'published')")
+    a = ap.parse_args()
+    sr = build(a.nights, with_s3=not a.no_s3)
+    body = json.dumps(sr, indent=1)
+    if a.publish:
+        import boto3
+        boto3.client("s3").put_object(Bucket=BUCKET, Key=SITREP_KEY, Body=body.encode(),
+                                      ContentType="application/json",
+                                      CacheControl="no-cache, max-age=0")
+        print(f"published s3://{BUCKET}/{SITREP_KEY} ({len(body)} bytes)", file=sys.stderr)
+    print(body if a.json else human(sr))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
