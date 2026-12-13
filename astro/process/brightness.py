@@ -290,6 +290,25 @@ def excluded_spells(night_dir):
     return out
 
 
+def dark_stops(stops, pedestal, cfg):
+    """A night's anchor brightness on the CHART basis: log2(mean - chart_zero).
+
+    nightly-cam's anchor `stops` (and the verdict tuned on it) is
+    log2(mean - pedestal), so mean = pedestal + 2**stops; the charts and the
+    site's SKY_MAG subtract chart_zero (the black level where camera.json has
+    one), so they read darker: astrocam 12-11 stops 5.22 -> dark_stops 4.54.
+    Exact inversion, so old summaries backfill without a rerun
+    (astro-deliverables #1162). None when stops is None."""
+    if stops is None or pedestal is None:
+        return None
+    zero = chart_zero(cfg)[0]
+    if zero is None:
+        return None
+    import math
+    mean = float(pedestal) + 2.0 ** float(stops)
+    return round(math.log2(max(mean - zero, 0.5)), 2)
+
+
 def whole_night_exclusion(night_dir, first_utc=None, last_utc=None, n_frames=None):
     """The reason when a night's excluded-frames.json discounts the WHOLE night
     (a range covering the first..last frame, or as many frames as the night

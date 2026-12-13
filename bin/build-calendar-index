@@ -27,6 +27,8 @@ Schema:
   {"schema": 1, "camera": "eclipticam", "generated_utc": "...",
    "nights": [{"night": "YYYY-MM-DD", "thumb_key": "<key>"|null,
                "n_frames": N|null, "n_stacked": N|null,
+               "stops": N|null (vs pedestal; the verdict's basis),
+               "dark_stops": N|null (vs chart_zero, the charts' basis),
                "verdict": "clear"|... |null,
                "frames_utc": [first, last]|null,
                "excluded": bool, "excluded_reason": str|null,
@@ -152,13 +154,23 @@ def build(cfg):
     # Pi rebuilding eclipticam after its nights shipped), keep the flag the
     # last published index carried, so one host cannot erase another's.
     from astro.frames import night_output_dir
-    from astro.process.brightness import not_sky, whole_night_exclusion
+    from astro.process.brightness import dark_stops, not_sky, whole_night_exclusion
     src_cfgs = []
     for src in srcs:
         try:
             src_cfgs.append(CameraConfig.load(src))
         except FileNotFoundError:
             pass
+    _cfgs = {}
+
+    def cfg_for(name):   # the summary's own camera (eclipticam -> v3w / v1)
+        if name and name not in _cfgs:
+            try:
+                _cfgs[name] = CameraConfig.load(name)
+            except FileNotFoundError:
+                _cfgs[name] = cfg
+        return _cfgs.get(name, cfg)
+
     prev = {}
     try:
         old = json.loads(s3.get_object(Bucket=bucket, Key=f"{cfg.name}/index.json")["Body"].read())
@@ -196,12 +208,20 @@ def build(cfg):
         if not seen_dir and night in prev:
             excl = prev[night].get("excluded_reason") or "excluded"
             ns = bool(prev[night].get("not_sky"))
+        stops = extract_stops(s, cfg)
+        dark = (s.get("anchor") or {}).get("dark_stops")
+        if dark is None and stops is not None:
+            scfg = cfg_for(s.get("camera"))
+            ped = 2048.0 if scfg.name == "canon" else (scfg.get("pedestal") or 50.0)
+            dark = dark_stops(stops, ped, scfg)
         nights_meta.append({
             "night": night,
             "thumb_key": thumb_key,
             "n_frames": s.get("n_frames"),
             "n_stacked": s.get("n_stacked"),
-            "stops": extract_stops(s, cfg),
+            "stops": stops,
+            # chart basis (black level): the site's long chart and SKY_MAG
+            "dark_stops": dark,
             "verdict": s.get("verdict"),
             # Capture span, so a no-thumb card can say when it ran
             # without the page fetching summary.json.

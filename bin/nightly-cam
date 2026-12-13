@@ -577,6 +577,11 @@ def main() -> int:
             black_level=cfg.get("black_level"),
             location=cfg.location)
     print(f"stacked {len(stacked)}/{len(frames)} in {time.monotonic()-t0:.1f}s")
+    # chart-basis twin of anchor.stops (black level, not pedestal): what the
+    # charts and the site's SKY_MAG use. stops + verdict stay as they are.
+    if anchor_info and anchor_info.get("stops") is not None:
+        anchor_info["dark_stops"] = brightness.dark_stops(
+            anchor_info["stops"], cfg.get("pedestal"), cfg)
     if not stacked:
         # Cloudy / no-usable-sky night: clear out any stale stack
         # outputs (max.jpg, derot.jpg, badpixel, sum/min/max .fits.fz)
