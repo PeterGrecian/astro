@@ -30,6 +30,8 @@ Schema:
                "stops": N|null (vs pedestal; the verdict's basis),
                "dark_stops": N|null (vs chart_zero, the charts' basis),
                "dark_median_stops": N|null (median, sun <= -12, chart basis),
+               "chunks": N|null, "dark_chunks": N|null (30-min chunks; dark =
+                   median sky_mag >= 16.5; null without a sky_mag),
                "verdict": "clear"|... |null,
                "frames_utc": [first, last]|null,
                "excluded": bool, "excluded_reason": str|null,
@@ -155,7 +157,7 @@ def build(cfg):
     # Pi rebuilding eclipticam after its nights shipped), keep the flag the
     # last published index carried, so one host cannot erase another's.
     from astro.frames import night_output_dir
-    from astro.process.brightness import (dark_median_stops, dark_stops, find_night_csvs,
+    from astro.process.brightness import (chunk_counts, dark_median_stops, dark_stops, find_night_csvs,
                                           not_sky, whole_night_exclusion)
     src_cfgs = []
     for src in srcs:
@@ -235,6 +237,14 @@ def build(cfg):
                 dmed = dark_median_stops(scfg, cp)
             elif night in prev_all:
                 dmed = prev_all[night].get("dark_median_stops")
+        dch = ch = None
+        if summary is not None:
+            scfg = cfg_for(s.get("camera"))
+            cp = csvs_for(scfg).get(night)
+            if cp is not None:
+                dch, ch = chunk_counts(scfg, cp, night)
+            elif night in prev_all:
+                dch, ch = (prev_all[night].get("dark_chunks"), prev_all[night].get("chunks"))
         nights_meta.append({
             "night": night,
             "thumb_key": thumb_key,
@@ -246,6 +256,10 @@ def build(cfg):
             # median over the dark hours (sun <= -12), chart basis: reads
             # bright on a cloudy night, where dark_stops (darkest 10 min) may not
             "dark_median_stops": dmed,
+            # 30-min chunks with frames, and how many are dark (median sky_mag
+            # >= 16.5): brightness.chunk_mags, astro-storage's cull verdict too
+            "chunks": ch,
+            "dark_chunks": dch,
             "verdict": s.get("verdict"),
             # Capture span, so a no-thumb card can say when it ran
             # without the page fetching summary.json.

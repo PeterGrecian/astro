@@ -422,6 +422,73 @@ def dark_median_stops(cfg, csv_path, ref_exptime=None):
     return round(math.log2(max(float(np.median(sig)), 0.5)), 2)
 
 
+CHUNK_S = 1800                  # 30-min chunks, UTC epoch // 1800
+DARK_CHUNK_MAG = 16.5           # mag/arcsec2: a chunk darker than this is useful sky
+
+
+def chunk_mags(cfg, csv_path, night):
+    """{chunk: median per-frame sky_mag or None} for one night, chunk = UTC
+    epoch seconds // CHUNK_S. Per frame: stops = log2((mean - chart_zero) x
+    ref / exptime) on the sky_mag basis (ref = sky_clear_ref_exptime, else
+    the frame's own exposure), mag = mag - mag_per_stop x (stops - at_stops)
+    from sky_mag_for(cfg, night). Frames with the cover not open, in an
+    excluded spell, off the night's exposure (sky_exposure_keep) or at/below
+    the zero are left out; a chunk with frames but none usable maps to None.
+    Returns None when there is no sky_mag, no CSV, or the night is NOT-SKY.
+
+    The ONE chunk verdict: the week-page tile sizes (index.json chunks /
+    dark_chunks, astro-deliverables idea 569) and astro-storage's chunk cull
+    (keep a chunk whose median >= DARK_CHUNK_MAG) both read it."""
+    path = Path(csv_path)
+    zp = sky_mag_for(cfg, night)
+    zero = chart_zero(cfg)[0]
+    if zp is None or zero is None or not_sky(path.parent):
+        return None
+    try:
+        with open(path, newline="") as fh:
+            raw = list(csv.DictReader(fh))
+    except OSError:
+        return None
+    keep = sky_exposure_keep([r.get("exptime") for r in raw])
+    spells = excluded_spells(path.parent)
+    night_exp = night_exptime(path)
+    ref = cfg.get("sky_clear_ref_exptime")
+    m0, s0, k = float(zp["mag"]), float(zp["at_stops"]), float(zp.get("mag_per_stop", 0.753))
+    import math
+    mags: dict = {}
+    for r, kp in zip(raw, keep):
+        try:
+            t = datetime.fromisoformat(r["iso_utc"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        c = int(t.timestamp()) // CHUNK_S
+        lst = mags.setdefault(c, [])
+        if not kp or r.get("cover") in ("closed", "moving") or in_spells(t, spells):
+            continue
+        try:
+            m = float(r["mean"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        e = _exp_or_nan(r.get("exptime"))
+        if not (np.isfinite(e) and e > 0):
+            e = night_exp or float("nan")
+        if m - zero <= 0 or not np.isfinite(e):
+            continue
+        stops = math.log2((m - zero) * (float(ref) / e if ref else 1.0))
+        lst.append(m0 - k * (stops - s0))
+    return {c: (round(float(np.median(v)), 2) if v else None) for c, v in sorted(mags.items())}
+
+
+def chunk_counts(cfg, csv_path, night, thr=DARK_CHUNK_MAG):
+    """(dark_chunks, chunks) from chunk_mags, or (None, None)."""
+    cm = chunk_mags(cfg, csv_path, night)
+    if cm is None:
+        return None, None
+    return sum(1 for v in cm.values() if v is not None and v >= thr), len(cm)
+
+
 def whole_night_exclusion(night_dir, first_utc=None, last_utc=None, n_frames=None):
     """The reason when a night's excluded-frames.json discounts the WHOLE night
     (a range covering the first..last frame, or as many frames as the night
