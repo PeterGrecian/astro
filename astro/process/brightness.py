@@ -674,6 +674,7 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
     times = []
     means = []
     covers = []
+    cover_seen = False  # a camera with no lens cover leaves the column empty
     box_temps = []
     box_rhs = []
     sens_temps = []
@@ -698,6 +699,8 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
         times.append(t)
         means.append(float(m))
         cov = _val(r, 12, "cover")
+        if cov:
+            cover_seen = True
         covers.append(cov if cov else "open")
         bt = _val(r, 9, "box_temp_c")
         box_temps.append(float(bt) if bt is not None else np.nan)
@@ -780,6 +783,9 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
         fig, ax_sky = plt.subplots(figsize=(10, 4.5))
         ax_env = None
 
+    # No cover on this camera (e.g. xoverpi): no open/closed legend or caption,
+    # which read as meaningless there (Peter via astro-science, 2026-12-13).
+    has_cover = cover_seen or bool(closed_intervals)
     open_mask = np.array([c == "open" for c in covers])
     closed_mask = np.array([c == "closed" for c in covers])
     moving_mask = np.array([c == "moving" for c in covers])
@@ -792,7 +798,8 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
 
     if np.any(open_mask):
         ax_sky.scatter(np.array(times)[open_mask], signal[open_mask],
-                       s=4, linewidths=0, color="#007AFF", label="open", zorder=3)
+                       s=4, linewidths=0, color="#007AFF",
+                       label="open" if has_cover else "frames", zorder=3)
     if np.any(closed_mask):
         ax_sky.scatter(np.array(times)[closed_mask], signal[closed_mask],
                        s=5, linewidths=0, color="#FF9500", label=(f"cover closed (\u00f7{float(cover_t):g})" if cover_t
@@ -886,7 +893,8 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
     legend_elements = []
     legend_elements += baseline_handles
     notes = []
-    frames = [f"{int(open_mask.sum())} frames with the cover open"] if np.any(open_mask) else []
+    frames = ([f"{int(open_mask.sum())} frames with the cover open" if has_cover
+               else f"{int(open_mask.sum())} frames"] if np.any(open_mask) else [])
     if np.any(closed_mask):
         frames.append(f"{int(closed_mask.sum())} through the closed cover"
                       + (f", divided by {float(cover_t):g} for its transmission" if cover_t else ""))
@@ -895,7 +903,7 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
     if frames:
         notes.append("; ".join(frames) + ".")
     notes += [h.note for h in baseline_handles]
-    if np.any(open_mask):
+    if np.any(open_mask) and has_cover:
         legend_elements.append(Line2D([0], [0], marker='o', color='w',
                                       markerfacecolor='#007AFF', markersize=6,
                                       label='open'))
