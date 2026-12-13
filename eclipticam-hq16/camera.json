@@ -57,9 +57,16 @@
       "band": "Gaia G",
       "from_night": "2026-10-14",
       "provisional": true
+    },
+    {
+      "mag": 15.56,
+      "at_stops": 9.51,
+      "mag_per_stop": 0.753,
+      "band": "Gaia G",
+      "from_night": "2026-12-07"
     }
   ],
-  "sky_mag_notes": "astro-science 2026-10-31, PROVISIONAL +/-0.3: same-sky transfer from v3w on the one clean night (10-20, ratio 4.98), epoch 1, 60 s. Epoch 2 (from 10-25) is unconfirmed: recheck near new moon.",
+  "sky_mag_notes": "astro-science 2026-12-13 (#1163), from 2026-12-07 (epoch after Peter nudged the camera ~1.5 deg up): MEASURED from stars against local sky, scratch/hq16/skymag_stars.py, 12-11 17-21 UTC (clear only then), 28 clear frames, 1511 Hipparcos measurements, 15.75 raw on Hip V less the 0.19 method offset (same as v3w), IQR 15.33..15.76; stops = log2(frame mean - 256) at 59.9 s, the dark_stops basis (confirmed by astro-deliverables). Per-frame slope -0.68 mag/stop. One night, evening only, 2.4-day crescent low in the SW: recheck on a clear post-midnight night. The relation depends on the optics, not the pointing, so it very likely holds before 12-07 too; the 10-14 entry is on the WRONG stops basis (its own night 10-20 reads 8.36, not 5.49) and reads ~0.8 mag too bright. HQ16 looks low south (alt 14-31) over the city, so its sky is genuinely brighter than astrocam's. Earlier: astro-science 2026-10-31, PROVISIONAL +/-0.3: same-sky transfer from v3w on the one clean night (10-20, ratio 4.98), epoch 1, 60 s. Epoch 2 (from 10-25) is unconfirmed: recheck near new moon.",
   "black_level": 256,
   "black_level_notes": "IMX477 electronic zero in 12-bit LSB-aligned ADU (libcamera tuning 4096 at 16-bit). NOMINAL, not measured: cap the lens for a master dark.",
   "detrans": {
