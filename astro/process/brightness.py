@@ -426,6 +426,42 @@ CHUNK_S = 1800                  # 30-min chunks, UTC epoch // 1800
 DARK_CHUNK_MAG = 16.5           # mag/arcsec2: a chunk darker than this is useful sky
 
 
+_HEADERLESS = ["epoch_ms", "mean", "exposure_us", "gain", "per_s"]
+
+
+def sky_rows(csv_path):
+    """A brightness.csv in any of its historical layouts, as dicts with
+    t (UTC datetime), mean (float), exptime (s, NaN when unknown), cover.
+    Layouts: the full one (iso_utc, ..., exptime, ..., cover), older ones
+    without exptime/cover, the per_s one (epoch_ms, mean, exposure_us, gain,
+    per_s) and that one with no header row (two eclipticam nights)."""
+    out = []
+    try:
+        with open(csv_path, newline="") as fh:
+            first = fh.readline()
+            fh.seek(0)
+            rd = csv.DictReader(fh, fieldnames=_HEADERLESS) if first[:1].isdigit() \
+                else csv.DictReader(fh)
+            for r in rd:
+                try:
+                    if r.get("iso_utc"):
+                        t = datetime.fromisoformat(r["iso_utc"])
+                        if t.tzinfo is None:
+                            t = t.replace(tzinfo=timezone.utc)
+                    else:
+                        t = datetime.fromtimestamp(int(float(r["epoch_ms"])) / 1000, timezone.utc)
+                    m = float(r["mean"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                e = _exp_or_nan(r.get("exptime"))
+                if not np.isfinite(e) and r.get("exposure_us"):
+                    e = _exp_or_nan(r["exposure_us"]) / 1e6
+                out.append({"t": t, "mean": m, "exptime": e, "cover": r.get("cover") or "open"})
+    except OSError:
+        return []
+    return out
+
+
 def chunk_mags(cfg, csv_path, night):
     """{chunk: median per-frame sky_mag or None} for one night, chunk = UTC
     epoch seconds // CHUNK_S. Per frame: stops = log2((mean - chart_zero) x
@@ -444,41 +480,48 @@ def chunk_mags(cfg, csv_path, night):
     zero = chart_zero(cfg)[0]
     if zp is None or zero is None or not_sky(path.parent):
         return None
-    try:
-        with open(path, newline="") as fh:
-            raw = list(csv.DictReader(fh))
-    except OSError:
+    rows = sky_rows(path)
+    if not rows:
         return None
-    keep = sky_exposure_keep([r.get("exptime") for r in raw])
+    keep = sky_exposure_keep([r["exptime"] for r in rows])
     spells = excluded_spells(path.parent)
-    night_exp = night_exptime(path)
     ref = cfg.get("sky_clear_ref_exptime")
+    # exposure unknown (old CSVs): the frame header, else the ref exposure
+    # (astro-storage's rule: astrocam 59.9 s before 2026-10-09 = its ref)
+    fallback = night_exptime(path) if not any(np.isfinite(r["exptime"]) for r in rows) else None
+    fallback = fallback or (float(ref) if ref else None)
     m0, s0, k = float(zp["mag"]), float(zp["at_stops"]), float(zp.get("mag_per_stop", 0.753))
     import math
     mags: dict = {}
-    for r, kp in zip(raw, keep):
-        try:
-            t = datetime.fromisoformat(r["iso_utc"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if t.tzinfo is None:
-            t = t.replace(tzinfo=timezone.utc)
-        c = int(t.timestamp()) // CHUNK_S
+    for r, kp in zip(rows, keep):
+        c = int(r["t"].timestamp()) // CHUNK_S
         lst = mags.setdefault(c, [])
-        if not kp or r.get("cover") in ("closed", "moving") or in_spells(t, spells):
+        if not kp or r["cover"] not in ("open", "") or in_spells(r["t"], spells):
             continue
-        try:
-            m = float(r["mean"])
-        except (KeyError, TypeError, ValueError):
+        e = r["exptime"] if np.isfinite(r["exptime"]) and r["exptime"] > 0 else fallback
+        if not e or r["mean"] - zero <= 0:
             continue
-        e = _exp_or_nan(r.get("exptime"))
-        if not (np.isfinite(e) and e > 0):
-            e = night_exp or float("nan")
-        if m - zero <= 0 or not np.isfinite(e):
-            continue
-        stops = math.log2((m - zero) * (float(ref) / e if ref else 1.0))
+        stops = math.log2((r["mean"] - zero) * (float(ref) / e if ref else 1.0))
         lst.append(m0 - k * (stops - s0))
     return {c: (round(float(np.median(v)), 2) if v else None) for c, v in sorted(mags.items())}
+
+
+def dark_chunks(night_dir, cfg, night=None, thr=DARK_CHUNK_MAG):
+    """(dark, total, [(chunk, median_mag|None, is_dark)]) for a night dir, or
+    (None, None, []) when it has no sky_mag / CSV or is NOT-SKY. The entry
+    point astro-storage's chunk cull imports (keep a chunk when is_dark, and
+    keep everything when this returns None)."""
+    nd = Path(night_dir)
+    night = night or nd.name
+    csv_p = nd / "brightness.csv"
+    if not csv_p.exists():
+        alts = sorted(nd.glob("*brightness.csv"))
+        csv_p = alts[0] if alts else csv_p
+    cm = chunk_mags(cfg, csv_p, night)
+    if cm is None:
+        return None, None, []
+    v = [(c, m, m is not None and m >= thr) for c, m in cm.items()]
+    return sum(1 for _, _, d in v if d), len(v), v
 
 
 def chunk_counts(cfg, csv_path, night, thr=DARK_CHUNK_MAG):
