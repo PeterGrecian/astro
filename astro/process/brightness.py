@@ -269,6 +269,34 @@ def excluded_spells(night_dir):
     return out
 
 
+def whole_night_exclusion(night_dir, first_utc=None, last_utc=None, n_frames=None):
+    """The reason when a night's excluded-frames.json discounts the WHOLE night
+    (a range covering the first..last frame, or as many frames as the night
+    has, or a note that says "Whole night"), else None. Read by
+    build-calendar-index (index.json nights[].excluded) and astro-sitrep."""
+    f = Path(night_dir) / "excluded-frames.json"
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+
+    def ts(x):
+        try:
+            return datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    first, last = ts(first_utc) if first_utc else None, ts(last_utc) if last_utc else None
+    whole_note = str(d.get("note", "")).lower().startswith("whole night")
+    for r in d.get("ranges", []):
+        lo, hi = ts(r.get("first_utc")), ts(r.get("last_utc"))
+        covers = bool(first and last and lo and hi
+                      and lo <= first + timedelta(seconds=1) and hi >= last - timedelta(seconds=1))
+        if covers or (n_frames and (r.get("n_frames") or 0) >= n_frames) \
+                or (whole_note and len(d.get("ranges", [])) == 1):
+            return r.get("reason") or "excluded"
+    return None
+
+
 def in_spells(t, spells):
     return any(lo <= t <= hi for lo, hi, _ in spells)
 

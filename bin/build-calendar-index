@@ -28,7 +28,8 @@ Schema:
    "nights": [{"night": "YYYY-MM-DD", "thumb_key": "<key>"|null,
                "n_frames": N|null, "n_stacked": N|null,
                "verdict": "clear"|... |null,
-               "frames_utc": [first, last]|null}, ...]}   # newest first
+               "frames_utc": [first, last]|null,
+               "excluded": bool, "excluded_reason": str|null}, ...]}   # newest first
 
 Usage:
     build-calendar-index --camera eclipticam [--publish] [--out PATH]
@@ -145,6 +146,25 @@ def build(cfg):
     for _src, nl in listings:
         all_nights.update(nl)
 
+    # Whole-night exclusions (excluded-frames.json in the local night dir;
+    # astro-deliverables #1162). Where the night dir is not on this host (the
+    # Pi rebuilding eclipticam after its nights shipped), keep the flag the
+    # last published index carried, so one host cannot erase another's.
+    from astro.frames import night_output_dir
+    from astro.process.brightness import whole_night_exclusion
+    src_cfgs = []
+    for src in srcs:
+        try:
+            src_cfgs.append(CameraConfig.load(src))
+        except FileNotFoundError:
+            pass
+    prev = {}
+    try:
+        old = json.loads(s3.get_object(Bucket=bucket, Key=f"{cfg.name}/index.json")["Body"].read())
+        prev = {n["night"]: n for n in old.get("nights", []) if n.get("excluded")}
+    except Exception:
+        pass
+
     nights_meta = []
     for night in sorted(all_nights, reverse=True):
         thumb_key = None
@@ -162,6 +182,17 @@ def build(cfg):
             if thumb_key is not None and summary is not None:
                 break
         s = summary or {}
+        excl, seen_dir = None, False
+        for sc in src_cfgs:
+            nd = night_output_dir(sc, night)
+            if nd.is_dir():
+                seen_dir = True
+                excl = whole_night_exclusion(nd, s.get("first_frame_utc"),
+                                             s.get("last_frame_utc"), s.get("n_frames"))
+                if excl:
+                    break
+        if not seen_dir and night in prev:
+            excl = prev[night].get("excluded_reason") or "excluded"
         nights_meta.append({
             "night": night,
             "thumb_key": thumb_key,
@@ -173,6 +204,9 @@ def build(cfg):
             # without the page fetching summary.json.
             "frames_utc": [s.get("first_frame_utc"), s.get("last_frame_utc")]
                           if s.get("first_frame_utc") else None,
+            # whole night discounted (excluded-frames.json): charts skip it
+            "excluded": bool(excl),
+            "excluded_reason": excl,
         })
 
     return {

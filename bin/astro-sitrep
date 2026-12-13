@@ -19,6 +19,8 @@ each muppet publish-night-cam run.
                 night, status ok|running|queued|failed|skipped|missing,
                 rc?, reason?, started_utc?, ended_utc?, stages[],
                 n_frames?, n_stacked?, share_stacked?, clean_min?,
+                excluded, excluded_reason? (whole night discounted:
+                excluded-frames.json; charts skip it),
                 sky clear|partial|cloudy|unknown, sky_source
                 clean_gate|verdict|none, published[]
 
@@ -287,6 +289,11 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
                    share_stacked=round(ns / nf, 3) if nf and ns is not None else None)
     if clean:
         rec["clean_min"] = clean.get("clean_min")
+    from astro.process.brightness import whole_night_exclusion
+    s_ = summary or {}
+    excl = whole_night_exclusion(nd, s_.get("first_frame_utc"), s_.get("last_frame_utc"),
+                                 s_.get("n_frames"))
+    rec["excluded"], rec["excluded_reason"] = bool(excl), excl
     rec["sky"], rec["sky_source"] = sky_of(clean, summary)
 
     # status: the latest stage wins on its own night's question, but any
