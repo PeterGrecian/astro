@@ -339,6 +339,89 @@ def dark_stops(stops, pedestal, cfg):
     return round(math.log2(max(mean - zero, 0.5)), 2)
 
 
+DARK_MEDIAN_SUN_DEG = -12.0     # nautical dark
+DARK_MEDIAN_MIN_MINUTES = 30    # under this much qualifying sky: null
+
+
+def _location_of(cfg):
+    loc = getattr(cfg, "location", None)
+    if isinstance(loc, dict) and "lat_deg" in loc:
+        return loc
+    root = Path(__file__).resolve().parents[2]
+    for name in (cfg.name, cfg.name.split("-")[0]):
+        f = root / name / "location.json"
+        if f.exists():
+            return json.loads(f.read_text())
+    return None
+
+
+def dark_median_stops(cfg, csv_path, ref_exptime=None):
+    """A night's typical dark-sky brightness on the CHART basis: log2 of the
+    median over frames with the Sun at or below -12 deg, cover open, outside
+    excluded spells, at the night's own exposure (sky_exposure_keep), of
+    (mean - chart_zero) scaled to the reference exposure (camera.json
+    sky_clear_ref_exptime, else the night's median exposure; the basis
+    dark_stops uses). Unlike the darkest 10 minutes (dark_stops), a cloudy
+    night with one gap reads bright here (astro-deliverables #1162, Peter).
+    None for a NOT-SKY night or under DARK_MEDIAN_MIN_MINUTES of such sky."""
+    path = Path(csv_path)
+    if not_sky(path.parent):
+        return None
+    zero = chart_zero(cfg)[0]
+    loc = _location_of(cfg)
+    if zero is None or loc is None:
+        return None
+    try:
+        with open(path, newline="") as fh:
+            raw = list(csv.DictReader(fh))
+    except OSError:
+        return None
+    raw = [r for r, k in zip(raw, sky_exposure_keep([r.get("exptime") for r in raw])) if k]
+    spells = excluded_spells(path.parent)
+    night_exp = night_exptime(path)
+    ref = float(ref_exptime or cfg.get("sky_clear_ref_exptime") or night_exp or 0) or None
+    ts, means, exps = [], [], []
+    for r in raw:
+        if r.get("cover") in ("closed", "moving"):
+            continue
+        try:
+            t = datetime.fromisoformat(r["iso_utc"])
+            v = float(r["mean"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        if in_spells(t, spells):
+            continue
+        ts.append(t)
+        means.append(v)
+        e = _exp_or_nan(r.get("exptime"))
+        exps.append(e if np.isfinite(e) and e > 0 else (night_exp or np.nan))
+    if not ts:
+        return None
+    means, _ = lsb_align(np.array(means, dtype=float), cfg.get("pedestal"), raw_bits(cfg))
+    # Sun altitude on a 5-minute grid, interpolated: one ephem call per frame
+    # is too slow for xoverpi's ~15k frames a night.
+    from astro.state import sun_altitude_deg
+    t0, t1 = min(ts), max(ts)
+    grid = [t0 + timedelta(minutes=5 * i)
+            for i in range(int((t1 - t0).total_seconds() // 300) + 2)]
+    gx = np.array([g.timestamp() for g in grid])
+    gy = np.array([sun_altitude_deg(loc["lat_deg"], loc["lon_deg"], g) for g in grid])
+    tx = np.array([t.timestamp() for t in ts])
+    dark = np.interp(tx, gx, gy) <= DARK_MEDIAN_SUN_DEG
+    if not dark.any():
+        return None
+    minutes = len({int(x // 60) for x in tx[dark]})
+    if minutes < DARK_MEDIAN_MIN_MINUTES:
+        return None
+    ex = np.array(exps, dtype=float)[dark]
+    k = (ref / ex) if ref else np.ones_like(ex)
+    sig = (np.asarray(means, dtype=float)[dark] - zero) * np.where(np.isfinite(k), k, 1.0)
+    import math
+    return round(math.log2(max(float(np.median(sig)), 0.5)), 2)
+
+
 def whole_night_exclusion(night_dir, first_utc=None, last_utc=None, n_frames=None):
     """The reason when a night's excluded-frames.json discounts the WHOLE night
     (a range covering the first..last frame, or as many frames as the night
