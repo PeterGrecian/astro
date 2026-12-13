@@ -19,6 +19,7 @@ each muppet publish-night-cam run.
                 night, status ok|running|queued|failed|skipped|missing,
                 rc?, reason?, started_utc?, ended_utc?, stages[],
                 n_frames?, n_stacked?, share_stacked?, clean_min?,
+                not_sky (NOT-SKY marker: not sky data, implies excluded),
                 excluded, excluded_reason? (whole night discounted:
                 excluded-frames.json; charts skip it),
                 sky clear|partial|cloudy|unknown, sky_source
@@ -294,7 +295,11 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
     excl = whole_night_exclusion(nd, s_.get("first_frame_utc"), s_.get("last_frame_utc"),
                                  s_.get("n_frames"))
     rec["excluded"], rec["excluded_reason"] = bool(excl), excl
+    from astro.process.brightness import not_sky
+    rec["not_sky"] = bool(not_sky(nd))
     rec["sky"], rec["sky_source"] = sky_of(clean, summary)
+    if (nd / "NOT-SKY").exists():
+        rec["sky"], rec["sky_source"] = "unknown", "none"
 
     # status: the latest stage wins on its own night's question, but any
     # stage that failed and was not followed by a success keeps it failed
@@ -312,6 +317,8 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
         rec["status"] = "ok"
         rec["reason"] = "no ledger entry (before 2026-12-11); summary.json present"
         rec["ended_utc"] = summary.get("generated_utc")
+    elif rec["not_sky"]:
+        rec["status"], rec["reason"] = "skipped", "NOT-SKY: not sky data"
     elif published:
         rec["status"] = "ok"
         rec["reason"] = "published; the local night dir has since been culled"
@@ -329,6 +336,9 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
                              if not nd.exists() else "no frames")
         if not expected:
             rec["status"] = "skipped"
+    if rec["not_sky"]:          # overrides any run or file evidence
+        rec["status"], rec["reason"] = "skipped", "NOT-SKY: not sky data"
+        rec.pop("rc", None)
     if cam == "eclipticam-v3w" and not (SHIP_ROOT / night / ".shipped").exists():
         rec.setdefault("note", "not shipped to bigstore yet; figures appear after the ship")
     rec["stages"] = stages

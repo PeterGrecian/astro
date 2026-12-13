@@ -29,7 +29,8 @@ Schema:
                "n_frames": N|null, "n_stacked": N|null,
                "verdict": "clear"|... |null,
                "frames_utc": [first, last]|null,
-               "excluded": bool, "excluded_reason": str|null}, ...]}   # newest first
+               "excluded": bool, "excluded_reason": str|null,
+               "not_sky": bool}, ...]}   # newest first
 
 Usage:
     build-calendar-index --camera eclipticam [--publish] [--out PATH]
@@ -151,7 +152,7 @@ def build(cfg):
     # Pi rebuilding eclipticam after its nights shipped), keep the flag the
     # last published index carried, so one host cannot erase another's.
     from astro.frames import night_output_dir
-    from astro.process.brightness import whole_night_exclusion
+    from astro.process.brightness import not_sky, whole_night_exclusion
     src_cfgs = []
     for src in srcs:
         try:
@@ -182,17 +183,19 @@ def build(cfg):
             if thumb_key is not None and summary is not None:
                 break
         s = summary or {}
-        excl, seen_dir = None, False
+        excl, seen_dir, ns = None, False, False
         for sc in src_cfgs:
             nd = night_output_dir(sc, night)
             if nd.is_dir():
                 seen_dir = True
+                ns = ns or bool(not_sky(nd))
                 excl = whole_night_exclusion(nd, s.get("first_frame_utc"),
                                              s.get("last_frame_utc"), s.get("n_frames"))
                 if excl:
                     break
         if not seen_dir and night in prev:
             excl = prev[night].get("excluded_reason") or "excluded"
+            ns = bool(prev[night].get("not_sky"))
         nights_meta.append({
             "night": night,
             "thumb_key": thumb_key,
@@ -207,6 +210,9 @@ def build(cfg):
             # whole night discounted (excluded-frames.json): charts skip it
             "excluded": bool(excl),
             "excluded_reason": excl,
+            # NOT-SKY marker: not sky at all (camera indoors); implies excluded.
+            # Leave it out of verdicts, darkest-night rankings and the night list.
+            "not_sky": ns,
         })
 
     return {

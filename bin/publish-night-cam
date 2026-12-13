@@ -141,6 +141,23 @@ _ledger start
 # poster/web-encode those and publish. Implies SKIP_NIGHTLY. See bin/derot-after-ship.
 DEROT_ONLY="${DEROT_ONLY:-0}"
 [[ "$DEROT_ONLY" -eq 1 ]] && SKIP_NIGHTLY=1
+
+# NOT-SKY guard (astro-storage 2026-12-13): a night dir holding a NOT-SKY
+# file is not sky data (astrocam indoors drying out). Nothing runs for it:
+# no stacks, sweeps, posters, fan or publish. See brightness.not_sky.
+_notsky=$("$PY" - <<PYEOF
+import sys; sys.path.insert(0, "$REPO")
+from astro.config import CameraConfig
+from astro.frames import night_output_dir
+from astro.process.brightness import not_sky
+print(not_sky(night_output_dir(CameraConfig.load("$CAMERA"), "$NIGHT")) or "")
+PYEOF
+)
+if [[ -n "$_notsky" ]]; then
+    echo "NOT-SKY: ${CAMERA} $NIGHT is marked not sky; nothing to do (${_notsky:0:120})"
+    RUN_REASON="NOT-SKY"
+    exit 0
+fi
 if [[ "$WEB_ONLY" -eq 0 && "${SKIP_NIGHTLY:-0}" -ne 1 ]]; then
     echo "--- nightly-cam"
     if ! "$PY" "$HERE/nightly-cam" --camera "$CAMERA" --night "$NIGHT" --no-derot; then

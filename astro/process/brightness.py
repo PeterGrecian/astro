@@ -255,9 +255,30 @@ def read_csv(csv_path: Path):
     return out
 
 
+NOT_SKY = "NOT-SKY"
+
+
+def not_sky(night_dir):
+    """The NOT-SKY marker's text when a night dir holds one, else None.
+    NOT-SKY means the frames are not of the sky (astrocam indoors drying out,
+    2026-12-03..08): no publish, no verdicts, no rankings, no all-time charts.
+    Written by astro-storage; the automatic cloud cull's indoor guard too."""
+    f = Path(night_dir) / NOT_SKY
+    if not f.exists():
+        return None
+    try:
+        return f.read_text().strip() or NOT_SKY
+    except OSError:
+        return NOT_SKY
+
+
 def excluded_spells(night_dir):
     """Spells listed in a night's excluded-frames.json, such as a light left on:
     [(first_utc, last_utc, reason)]. Empty when the night has no list."""
+    ns = not_sky(night_dir)
+    if ns:
+        return [(datetime.min.replace(tzinfo=timezone.utc),
+                 datetime.max.replace(tzinfo=timezone.utc), ns)]
     f = Path(night_dir) / "excluded-frames.json"
     if not f.exists():
         return []
@@ -274,6 +295,9 @@ def whole_night_exclusion(night_dir, first_utc=None, last_utc=None, n_frames=Non
     (a range covering the first..last frame, or as many frames as the night
     has, or a note that says "Whole night"), else None. Read by
     build-calendar-index (index.json nights[].excluded) and astro-sitrep."""
+    ns = not_sky(night_dir)
+    if ns:
+        return ns
     f = Path(night_dir) / "excluded-frames.json"
     try:
         d = json.loads(f.read_text())
@@ -821,6 +845,14 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
 
 
 def find_night_csvs(cfg):
+    """Yield (night_str, csv_path) for every per-night brightness CSV, leaving
+    out night dirs marked NOT-SKY (see not_sky). Walk: _find_night_csvs_all."""
+    for night, csv_p in _find_night_csvs_all(cfg):
+        if not not_sky(csv_p.parent):
+            yield night, csv_p
+
+
+def _find_night_csvs_all(cfg):
     """Yield (night_str, csv_path) for every per-night brightness CSV.
 
     Three layouts are live at once, so this is the single place that
