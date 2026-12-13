@@ -9,10 +9,10 @@ from photutils.background import Background2D, MedianBackground
 from photutils.segmentation import detect_sources, SourceCatalog
 from scipy.ndimage import gaussian_filter
 root = os.environ.get("BIGSTORE", "/mnt/bigstore/astro-data") + "/eclipticam-frames/night"
-nights = sorted(glob.glob(root + "/2026-1[12]-*/hq16"))[::-1][:8]
+nights = [f"{root}/{n}/hq16" for n in sys.argv[1:]] or sorted(glob.glob(root + "/2026-1[12]-*/hq16"))[::-1][:8]
 out = os.path.expanduser("~/tmp/hq16-solve-recent")
 for nd in nights:
-    for hh in ("22", "00", "02", "04"):
+    for hh in ("18", "20", "22", "00", "02", "04", "06"):
         fr = sorted(glob.glob(f"{nd}/{hh}/*.fits.fz"))
         if len(fr) < 31: continue
         f = fr[30]
