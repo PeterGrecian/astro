@@ -47,6 +47,9 @@ from astro.process.brightness import (brightness_baselines, chart_zero, darkest_
 LONDON = ZoneInfo("Europe/London")
 
 
+# Brightest sky the chart shows, mag/arcsec^2 (top of the axis).
+SKY_MAG_TOP = 14.0
+
 def load_curve(csv_path: Path, pedestal=None):
     """Returns (times_local, vals) where vals are floats from `mean`.
     Times are Europe/London datetimes. `pedestal` is passed through to
@@ -358,6 +361,13 @@ def run(args, cfg):
         sec.yaxis.set_minor_locator(NullLocator())
         sec.yaxis.set_major_formatter(FormatStrFormatter("%.1f"))
         sec.set_ylabel(f"mag/arcsec\u00b2 ({sm.get('band', '')}, approx.)")
+        # Nothing brighter than 14 mag/arcsec^2 is sky worth reading: twilight
+        # and thick cloud only squash the dark end. Cap the top there (Peter,
+        # 2026-12-13); the long-scale chart on /astro uses the same 14.
+        y_lo, y_hi = ax.get_ylim()
+        cap = 2.0 ** (s0 + (m0 - SKY_MAG_TOP) / k)
+        if y_hi > cap:
+            ax.set_ylim(y_lo, cap)
     # The title says what the reader is looking at, not what the pipeline
     # did. "v3w — 7 nights, 1 of them reference" named the camera the page
     # already names and a curve count the reader can see; it told a visitor
