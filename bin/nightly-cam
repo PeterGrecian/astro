@@ -611,6 +611,8 @@ def main() -> int:
                               outputs={"brightness_png": f"{stem}brightness.png",
                                        "brightness_csv": f"{stem}brightness.csv"})
         s.update({"n_stacked": 0, "anchor": anchor_info,
+                  "dark_median_stops": brightness.dark_median_stops(
+                      cfg, out_dir / f"{stem}brightness.csv"),
                   "verdict": (anchor_info or {}).get("verdict", "no-data")})
         summary_mod.write(s, out_dir / f"{stem}summary.json")
         print(f"no stack ({s['verdict']}): wrote brightness + summary only")
@@ -735,6 +737,9 @@ def main() -> int:
                 }
 
     summary_extra = {"n_stacked": len(stacked), "anchor": anchor_info,
+                     # median dark sky, chart basis: the cloud-aware figure
+                     "dark_median_stops": brightness.dark_median_stops(
+                         cfg, out_dir / f"{stem}brightness.csv"),
                      "stacked_window_utc": stacked_window_utc,
                      "verdict": (anchor_info or {}).get("verdict",
                                                        "no-data")}

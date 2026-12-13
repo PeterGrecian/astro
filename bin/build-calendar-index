@@ -29,6 +29,7 @@ Schema:
                "n_frames": N|null, "n_stacked": N|null,
                "stops": N|null (vs pedestal; the verdict's basis),
                "dark_stops": N|null (vs chart_zero, the charts' basis),
+               "dark_median_stops": N|null (median, sun <= -12, chart basis),
                "verdict": "clear"|... |null,
                "frames_utc": [first, last]|null,
                "excluded": bool, "excluded_reason": str|null,
@@ -154,7 +155,8 @@ def build(cfg):
     # Pi rebuilding eclipticam after its nights shipped), keep the flag the
     # last published index carried, so one host cannot erase another's.
     from astro.frames import night_output_dir
-    from astro.process.brightness import dark_stops, not_sky, whole_night_exclusion
+    from astro.process.brightness import (dark_median_stops, dark_stops, find_night_csvs,
+                                          not_sky, whole_night_exclusion)
     src_cfgs = []
     for src in srcs:
         try:
@@ -171,10 +173,21 @@ def build(cfg):
                 _cfgs[name] = cfg
         return _cfgs.get(name, cfg)
 
-    prev = {}
+    _csvs = {}
+
+    def csvs_for(c):     # night -> brightness.csv on this host (NOT-SKY left out)
+        if c.name not in _csvs:
+            try:
+                _csvs[c.name] = dict(find_night_csvs(c))
+            except Exception:
+                _csvs[c.name] = {}
+        return _csvs[c.name]
+
+    prev, prev_all = {}, {}
     try:
         old = json.loads(s3.get_object(Bucket=bucket, Key=f"{cfg.name}/index.json")["Body"].read())
-        prev = {n["night"]: n for n in old.get("nights", []) if n.get("excluded")}
+        prev_all = {n["night"]: n for n in old.get("nights", [])}
+        prev = {k: n for k, n in prev_all.items() if n.get("excluded")}
     except Exception:
         pass
 
@@ -214,6 +227,14 @@ def build(cfg):
             scfg = cfg_for(s.get("camera"))
             ped = 2048.0 if scfg.name == "canon" else (scfg.get("pedestal") or 50.0)
             dark = dark_stops(stops, ped, scfg)
+        dmed = s.get("dark_median_stops")
+        if dmed is None and summary is not None:
+            scfg = cfg_for(s.get("camera"))
+            cp = csvs_for(scfg).get(night)
+            if cp is not None:
+                dmed = dark_median_stops(scfg, cp)
+            elif night in prev_all:
+                dmed = prev_all[night].get("dark_median_stops")
         nights_meta.append({
             "night": night,
             "thumb_key": thumb_key,
@@ -222,6 +243,9 @@ def build(cfg):
             "stops": stops,
             # chart basis (black level): the site's long chart and SKY_MAG
             "dark_stops": dark,
+            # median over the dark hours (sun <= -12), chart basis: reads
+            # bright on a cloudy night, where dark_stops (darkest 10 min) may not
+            "dark_median_stops": dmed,
             "verdict": s.get("verdict"),
             # Capture span, so a no-thumb card can say when it ran
             # without the page fetching summary.json.
