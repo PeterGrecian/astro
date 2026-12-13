@@ -132,5 +132,16 @@
       "dates": "2026-11-12 18:57 UTC..",
       "notes": "Repointed with pole-point and the 6a (Peter, 2026-11-12): centre alt 51.72, az +0.25, pole 0.36 deg below centre, Polaris 0.45 deg from centre (0.43 east, 0.13 down). Focus: eyepiece extension set to 7.05 mm, then focused by eye on the live view (starcam-live-web) about 18:45 UTC; final extension not measured. The xoverpi daemon does not stamp POSINDEX (only astro/capture/streaming.py does), so assign frames by these dates."
     }
-  }
+  },
+  "sky_mag": [
+    {
+      "mag": 18.1,
+      "at_stops": 2.81,
+      "mag_per_stop": 0.753,
+      "band": "Gaia G",
+      "from_night": "2026-10-30",
+      "provisional": true
+    }
+  ],
+  "sky_mag_notes": "astro-deliverables 2026-12-13, PROVISIONAL +/-0.15, NOT star-based: matched to astrocam's sky_mag on 8 clear moonless nights (11-12..12-11, astrocam >= 17.5 mag, <= 9 days from new moon), xoverpi index dark_stops (black level 256, sky_clear_ref_exptime 12 s basis) vs astrocam mag, IQR 20.15-20.39 at 0 stops. Replace with a plate-solved zero point (astro-science)."
 }
