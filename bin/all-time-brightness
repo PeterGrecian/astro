@@ -66,7 +66,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from astro.config import CameraConfig
-from astro.process.brightness import (darkest_anchor, daylight_keep_mask,
+from astro.process.brightness import (sky_exposure_keep, darkest_anchor, daylight_keep_mask,
                                       find_night_csvs)
 
 LONDON = ZoneInfo("Europe/London")
@@ -88,7 +88,10 @@ def observing_rows(csv_path, cfg=None):
     """
     rows = []
     with open(csv_path, newline="") as f:
-        for row in csv.DictReader(f):
+        raw = list(csv.DictReader(f))
+    keep = sky_exposure_keep([r.get("exptime") for r in raw])
+    if True:
+        for row in (r for r, k in zip(raw, keep) if k):
             try:
                 t = datetime.fromisoformat(row["iso_utc"])
                 if t.tzinfo is None:

@@ -239,9 +239,37 @@ def write_csv(rows, csv_path: Path):
         w.writerows(rows)
 
 
+# Frames exposed for less than this fraction of the night's median exposure
+# are not sky-brightness samples: xoverpi (FirstScope) takes ~150 0.1 s frames
+# a night among its 3 s sky frames (~257 ADU, i.e. black), and read on the
+# night's exposure they are deep false dips in every chart and drag the
+# per-bin-minimum D4/Dx baselines to ~0 (astro-deliverables, 2026-12-13).
+SHORT_EXPOSURE_FRAC = 0.5
+
+
+def _exp_or_nan(v):
+    try:
+        return float(v) if v not in (None, "") else float("nan")
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+def sky_exposure_keep(exptimes):
+    """Keep-mask over a night's frames: False for a frame exposed under
+    SHORT_EXPOSURE_FRAC x the night's median exposure. A frame with no
+    exptime is kept (older CSVs have none)."""
+    ex = np.array([_exp_or_nan(v) for v in exptimes], dtype=float)
+    ok = np.isfinite(ex) & (ex > 0)
+    if not ok.any():
+        return [True] * len(ex)
+    med = float(np.median(ex[ok]))
+    return [not (o and e < SHORT_EXPOSURE_FRAC * med) for o, e in zip(ok, ex)]
+
+
 def read_csv(csv_path: Path):
-    """Return list of (utc_datetime, mean) from a brightness CSV."""
-    out = []
+    """Return list of (utc_datetime, mean) from a brightness CSV, leaving out
+    short-exposure frames (sky_exposure_keep)."""
+    out, exps = [], []
     with open(csv_path, newline="") as f:
         for row in csv.DictReader(f):
             try:
@@ -249,8 +277,10 @@ def read_csv(csv_path: Path):
                 if t.tzinfo is None:
                     t = t.replace(tzinfo=timezone.utc)
                 out.append((t, float(row["mean"])))
+                exps.append(row.get("exptime"))
             except (KeyError, ValueError):
                 continue
+    out = [r for r, k in zip(out, sky_exposure_keep(exps)) if k]
     out.sort()
     return out
 
@@ -355,9 +385,12 @@ def night_exptime(csv_path):
     names (older nights). None if neither is readable."""
     try:
         with open(csv_path, newline="") as f:
-            first = next(csv.DictReader(f))
-        if first.get("exptime"):
-            return float(first["exptime"])
+            rows = list(csv.DictReader(f))
+        first = rows[0]
+        ex = [_exp_or_nan(r.get("exptime")) for r in rows]
+        ex = [e for e in ex if np.isfinite(e) and e > 0]
+        if ex:   # the median, not the first frame: a night can mix exposures
+            return float(np.median(ex))
         from astropy.io import fits
         return float(fits.getheader(first["filename"], 1)["EXPTIME"])
     except Exception:
@@ -376,7 +409,10 @@ def _night_bins(csv_path: str, mtime: float, pedestal: float, msb_pedestal, bits
     spells = excluded_spells(path.parent)
     times, means = [], []
     with open(path, newline="") as fh:
-        for r in csv.DictReader(fh):
+        rows_ = list(csv.DictReader(fh))
+    keep = sky_exposure_keep([r.get("exptime") for r in rows_])
+    if True:
+        for r in (r for r, k in zip(rows_, keep) if k):
             if r.get("cover") in ("closed", "moving"):
                 continue
             try:
@@ -548,6 +584,10 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
             v = None
         return v if v not in (None, "") else None
 
+    # short-exposure frames are not sky samples (sky_exposure_keep)
+    rows = list(rows)
+    rows = [r for r, k in zip(rows, sky_exposure_keep(
+        [_val(r, 8, "exptime") for r in rows])) if k]
     times = []
     means = []
     covers = []

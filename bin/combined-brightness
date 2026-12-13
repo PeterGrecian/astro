@@ -40,7 +40,7 @@ from matplotlib.ticker import FuncFormatter
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from astro.config import CameraConfig
 from astro.process.brightness import sky_mag_for
-from astro.process.brightness import (brightness_baselines, chart_zero, darkest_anchor, notes_below,
+from astro.process.brightness import (sky_exposure_keep, brightness_baselines, chart_zero, darkest_anchor, notes_below,
                                       daylight_keep_mask, draw_baselines, excluded_spells,
                                       find_night_csvs, in_spells, lsb_align, night_exptime)
 
@@ -58,7 +58,10 @@ def load_curve(csv_path: Path, pedestal=None):
     rows = []
     spells = excluded_spells(csv_path.parent)
     with open(csv_path, newline="") as f:
-        for row in csv.DictReader(f):
+        raw = list(csv.DictReader(f))
+    keep = sky_exposure_keep([r.get("exptime") for r in raw])
+    if True:
+        for row in (r for r, k in zip(raw, keep) if k):
             try:
                 t = datetime.fromisoformat(row["iso_utc"])
                 if t.tzinfo is None:
