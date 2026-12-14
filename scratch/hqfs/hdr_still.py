@@ -121,10 +121,13 @@ def fixed(frames, every):
         ref.append(np.median(cube, axis=0)); del cube
     return ref
 
-ref_long = fixed(longs, max(1, len(longs) // 40))
-ref_short = fixed(shorts, max(1, len(shorts) // 40))
+if STAGE != "merge":
+    ref_long = fixed(longs, max(1, len(longs) // 40))
+    ref_short = fixed(shorts, max(1, len(shorts) // 40))
+    H, Wd = ref_long[0].shape
+else:
+    H, Wd = [n // 2 for n in raw(longs[0][1]).shape]
 print(f"fixed patterns done {time.time() - start:.0f}s", flush=True)
-H, Wd = ref_long[0].shape
 yy, xx = np.mgrid[:H, :Wd].astype(np.float32)
 
 def bg(a, mask):
@@ -149,9 +152,19 @@ def polaris_mask(t, rad=90):
 def rot(t):
     return -SIGN * OMEGA * (t - T0) + SPIN
 
+OFF = os.path.join(OUT, "offsets.npz")
+OFFS = np.load(OFF) if os.path.exists(OFF) and os.environ.get("NO_OFFSETS") != "1" else None
+print("per-frame offsets:", "none" if OFFS is None else f"{len(OFFS['t'])} samples from {OFF}", flush=True)
+
+def offset(t):
+    """where the frame's stars really are relative to the rigid rotation (superpx): the tube moves"""
+    if OFFS is None: return 0.0, 0.0
+    return float(np.interp(t, OFFS["t"], OFFS["dx"])), float(np.interp(t, OFFS["t"], OFFS["dy"]))
+
 def sky(t):
     th = rot(t); c, s = np.cos(th), np.sin(th)
-    dx, dy = xx - PX, yy - PY
+    ox, oy = offset(t)
+    dx, dy = xx - ox - PX, yy - oy - PY
     return c * dx - s * dy, s * dx + c * dy
 
 # canvas: middle of the field straight above the pole, as an arch
@@ -191,10 +204,14 @@ def accumulate(frames, ref, label, use_sat):
     img = np.array([sums[c] / np.maximum(wts[c], 1) for c in range(3)]).reshape(3, OUT_H, OUT_W)
     return img, wts.reshape(3, OUT_H, OUT_W), cover.reshape(OUT_H, OUT_W)
 
-S, Sw, Sc = accumulate(shorts, ref_short, "short", False)
-np.savez(f"{OUT}/short.npz", img=S.astype(np.float32), w=Sw.astype(np.float32), cover=Sc.astype(np.float32))
-L, Lw, Lc = accumulate(longs[::STEP], ref_long, "long", True)
-np.savez(f"{OUT}/long.npz", img=L.astype(np.float32), w=Lw.astype(np.float32), cover=Lc.astype(np.float32))
+if STAGE == "merge":            # re-merge and re-render from the saved stills, no frames read
+    z = np.load(f"{OUT}/short.npz"); S, Sw, Sc = z["img"], z["w"], z["cover"]
+    z = np.load(f"{OUT}/long.npz"); L, Lw, Lc = z["img"], z["w"], z["cover"]
+else:
+    S, Sw, Sc = accumulate(shorts, ref_short, "short", False)
+    np.savez(f"{OUT}/short.npz", img=S.astype(np.float32), w=Sw.astype(np.float32), cover=Sc.astype(np.float32))
+    L, Lw, Lc = accumulate(longs[::STEP], ref_long, "long", True)
+    np.savez(f"{OUT}/long.npz", img=L.astype(np.float32), w=Lw.astype(np.float32), cover=Lc.astype(np.float32))
 
 # ---------------------------------------------------------------- scale and merge
 frac = Lw / np.maximum(Lc, 1)                         # unsaturated share of the long frames
@@ -207,7 +224,15 @@ rr = np.hypot(*np.mgrid[:OUT_H, :OUT_W] - np.array([yp, xp])[:, None, None])
 wing = (rr > 3) & (rr < 25) & (frac.min(axis=0) > 0.999) & (Sl > 5 * 1.4826 * np.median(np.abs(Sl[good])))
 k = float(np.sum(Ll[wing] * Sl[wing]) / np.sum(Sl[wing] ** 2)) if wing.sum() > 20 else RATIO_NOM
 print(f"Polaris at output ({xp}, {yp}); wing pixels {int(wing.sum())}; ratio long/short {k:.2f} (nominal {RATIO_NOM:.2f})", flush=True)
-b = np.clip((frac - 0.5) / 0.45, 0, 1)
+# Use the short still only in real saturated cores: where at least 10% of the long samples
+# saturated. A pixel that lost one or two samples (a hot photosite sweeping an arc, a cosmic
+# ray) keeps the long mean, which ignores those samples and so is not biased; swapping in the
+# short still there would paint arcs of noise 100x the long still's. Feathered at the edge.
+core = (frac.min(axis=0) < 0.9) & (Lc > 0)
+core = ndi.binary_dilation(core, iterations=2)
+b = 1 - ndi.gaussian_filter(core.astype(np.float32), 1.5)
+b = np.where(core, 0, b)[None].repeat(3, axis=0)
+print(f"short still used in {int(core.sum())} output px (feathered)", flush=True)
 have_s = Sc > 0
 HDR = np.where(have_s[None], b * L + (1 - b) * k * S, L)
 np.save(f"{OUT}/hdr.npy", HDR.astype(np.float32))

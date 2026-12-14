@@ -385,7 +385,10 @@ if [[ "$NO_SWEEP" -eq 0 ]]; then
             local cam="${night_dir}/skyglow-cammodel.json" t
             # cloud gate: under half an hour of clean frames, no derot (the
             # refine finds no stars anyway; 10-08 had 1 of 370)
+            # CLEAN_MIN_MINUTES: a one-off override for a night the gate
+            # undersells (hq16 12-11: 22 min, clear; astro-science 12-14)
             "$PY" "$HERE/derot-sky" clean "$NIGHT" --glow "$glow" \
+                --min-minutes "${CLEAN_MIN_MINUTES:-30}" \
                 --json-out "${night_dir}/clean-gate.json" || return 1
             if [[ ! -s "$cam" ]]; then
                 # pointing refine on a frame near local midnight; first one that
