@@ -56,6 +56,7 @@
 #   eclipticam-ship-night [--go] [--keep N] [--src DIR] [--dst DIR]
 #                         [--host USER@HOST] [--addr IP]
 #     --go        actually copy + trash (default: dry-run)
+#     --all-chunks ship every frame (no cloud verdict)
 #     --keep N    retain the N most-recent nights on the SSD (default 3)
 #     --host      ssh target for muppet (default peter@muppet.local)
 #     --addr      stable IP for muppet, used instead of the hostname if given
@@ -76,6 +77,7 @@ DST_HOST="peter@muppet.local"
 DST_ADDR="192.168.0.10"      # muppet's stable LAN IP (see LOCALCLAUDE/resolve-host)
 KEEP_NIGHTS=3
 GO=0
+CHUNKS=1      # ship only frames in astrocam's dark 30-min chunks (Peter, 2026-12-14)
 
 die() { echo "$SELF: $*" >&2; exit 1; }
 log() { echo "$SELF: $*"; }
@@ -121,6 +123,7 @@ HINTS
 while [ $# -gt 0 ]; do
   case "$1" in
     --go) GO=1 ;;
+    --all-chunks) CHUNKS=0 ;;
     --keep) shift; KEEP_NIGHTS="${1:?--keep needs N}" ;;
     --src) shift; SRC_ROOT="${1:?--src needs DIR}" ;;
     --dst) shift; DST_ROOT="${1:?--dst needs DIR}" ;;
@@ -240,13 +243,62 @@ log "$( [ $GO -eq 1 ] && echo LIVE || echo DRY-RUN ): ${#NIGHTS[@]} night(s) on 
 rc_any=0
 copied=0 freed=0
 
+# --- cloudy chunks stay home (Peter, 2026-12-14: "ship 30 minute chunks") ---
+# muppet's bin/chunk-verdict judges each 30-min chunk of the night with
+# astrocam's sky_mag (eclipticam's own verdict fails on the bright ecliptic
+# sky: astro-storage's survey, 12-11 astrocam 25/29 dark vs v3w/hq16 9/28),
+# padded +-1 chunk, unknown = keep. Frames (<epoch_ms>.fits.fz) in a chunk it
+# calls cloudy are left out of the rsync AND the verify, and so are dropped
+# when the night is stripped. Products (top-level files) always ship. No
+# verdict (muppet down, no astrocam CSV/sky_mag): ship everything. The dropped
+# list is kept as .chunk-excluded.txt (shipped) with the verdict beside it.
+chunk_excludes() {   # night -> writes $SRC_ROOT/$night/.chunk-excluded.txt, echoes count
+  local night="$1" v
+  v=$(ssh $SSH_OPTS "$SSH_TARGET" "cd ~/astro && .venv/bin/python bin/chunk-verdict '$night'" 2>/dev/null) || v=""
+  printf '%s\n' "$v" > "$SRC_ROOT/$night/.chunk-verdict.json"
+  python3 - "$SRC_ROOT/$night" "$v" <<'PYX'
+import json, os, sys
+nd, v = sys.argv[1], sys.argv[2]
+out = os.path.join(nd, ".chunk-excluded.txt")
+try:
+    d = json.loads(v)
+except ValueError:
+    d = {}
+keep, span = d.get("keep"), d.get("span")
+ex = []
+if keep is not None and span:
+    for root, _, files in os.walk(nd):
+        if root == nd:
+            continue        # products live at the top level; frames in <subcam>/<HH>/
+        for f in files:
+            if not f.endswith(".fits.fz") or not f.split(".")[0].isdigit():
+                continue
+            t = int(f.split(".")[0]) / 1000
+            if span[0] <= t < span[1] and not any(a <= t < b for a, b in keep):
+                ex.append(os.path.relpath(os.path.join(root, f), nd))
+with open(out, "w") as fh:
+    fh.write("".join("/" + e + "\n" for e in sorted(ex)))
+print(len(ex))
+PYX
+}
+
 for night in "${NIGHTS[@]}"; do
   src="$SRC_ROOT/$night/"
   dst="$SSH_TARGET:$DST_ROOT/$night/"
+  EXCL=()
+  if [ "$CHUNKS" -eq 1 ] && { compgen -G "$SRC_ROOT/$night/*/*/*.fits.fz" >/dev/null 2>&1; }; then
+    nex=$(chunk_excludes "$night")
+    if [ "${nex:-0}" -gt 0 ]; then
+      EXCL=(--exclude-from="$SRC_ROOT/$night/.chunk-excluded.txt")
+      log "  [$night] $nex frame(s) in cloudy chunks stay home ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["dark"], "/", d["total"], "dark,", d["judge"])' "$SRC_ROOT/$night/.chunk-verdict.json" 2>/dev/null))"
+    else
+      log "  [$night] chunk verdict: ship all ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("why") or "no cloudy chunk")' "$SRC_ROOT/$night/.chunk-verdict.json" 2>/dev/null || echo "no verdict"))"
+    fi
+  fi
 
   # 1. copy to bs over ssh
   if [ $GO -eq 1 ]; then
-    if ! rsync "${RSYNC_FLAGS[@]}" "${RSYNC_SSH[@]}" "$src" "$dst"; then
+    if ! rsync "${RSYNC_FLAGS[@]}" "${EXCL[@]}" "${RSYNC_SSH[@]}" "$src" "$dst"; then
       log "  [$night] rsync FAILED (muppet down mid-copy?) — not freeing, retry next run"; rc_any=1; continue
     fi
   else
@@ -258,7 +310,7 @@ for night in "${NIGHTS[@]}"; do
   # '.f' (attribute-only). Any missing/short/changed file shows as '>f'; a
   # byte-identical file (checksum match) emits no line.
   if [ $GO -eq 1 ]; then
-    diffs="$(rsync -acn --itemize-changes --rsync-path="ionice -c3 rsync" "${RSYNC_SSH[@]}" "$src" "$dst" 2>/dev/null | grep -cE '^(>|c)f' || true)"
+    diffs="$(rsync -acn --itemize-changes "${EXCL[@]}" --rsync-path="ionice -c3 rsync" "${RSYNC_SSH[@]}" "$src" "$dst" 2>/dev/null | grep -cE '^(>|c)f' || true)"
     if [ "${diffs:-1}" -ne 0 ]; then
       log "  [$night] VERIFY FAILED ($diffs differing item(s)) — not freeing"; rc_any=1; continue
     fi

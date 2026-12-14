@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""chunk-verdict — which 30-min chunks of a night are worth keeping.
+
+The ONE verdict (brightness.dark_chunks: a chunk is dark when its median
+per-frame sky_mag >= DARK_CHUNK_MAG, 16.5 mag/arcsec2), judged by a camera
+that has a sky_mag calibration and printed as the UTC spans to keep, padded
++-PAD chunks (astro-storage's cull pads +-1).
+
+Judge = astrocam by default, for every camera: astro-storage's survey found
+eclipticam's own verdict fails (12-11, clear new moon: astrocam 25/29 dark,
+hq16/v3w 9/28; the ecliptic sky reads bright). Runs where the judge's
+brightness.csv is (muppet), so eclipticam-ship-night asks it over ssh.
+
+Output (JSON on stdout):
+  {"night", "judge", "dark", "total", "pad", "keep": [[t0, t1], ...] | null}
+t0/t1 are UTC epoch seconds, t1 exclusive. keep = null means NO VERDICT
+(no CSV, no sky_mag, NOT-SKY night): the caller keeps everything. A chunk
+whose median is unknown (frames but none usable) counts as KEEP, not cloud.
+Chunks outside the judge's CSV entirely (it was not recording) are not in
+`keep`; callers must treat time outside [first, last] of the judge's chunks
+as keep too, so `span` gives that range.
+
+Usage:
+  chunk-verdict NIGHT [--judge astrocam] [--pad 1] [--thr 16.5]
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from astro.config import CameraConfig  # noqa: E402
+from astro.process.brightness import (CHUNK_S, DARK_CHUNK_MAG,  # noqa: E402
+                                      dark_chunks, find_night_csvs)
+
+
+def verdict(night, judge="astrocam", pad=1, thr=DARK_CHUNK_MAG):
+    cfg = CameraConfig.load(judge)
+    csv_p = dict(find_night_csvs(cfg)).get(night)
+    out = {"night": night, "judge": judge, "dark": None, "total": None,
+           "pad": pad, "thr": thr, "keep": None, "span": None}
+    if csv_p is None:
+        out["why"] = f"no {judge} brightness.csv for {night}"
+        return out
+    dark, total, rows = dark_chunks(Path(csv_p).parent, cfg, night=night, thr=thr)
+    if dark is None:
+        out["why"] = f"no {judge} verdict (no sky_mag, or NOT-SKY)"
+        return out
+    # unknown median -> keep (None means keep, as told to astro-storage)
+    good = {c for c, m, d in rows if d or m is None}
+    padded = {c + k for c in good for k in range(-pad, pad + 1)}
+    spans = []
+    for c in sorted(padded):
+        if spans and spans[-1][1] == c * CHUNK_S:
+            spans[-1][1] = (c + 1) * CHUNK_S
+        else:
+            spans.append([c * CHUNK_S, (c + 1) * CHUNK_S])
+    cs = [c for c, _, _ in rows]
+    out.update(dark=dark, total=total, keep=spans,
+               span=[min(cs) * CHUNK_S, (max(cs) + 1) * CHUNK_S])
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    ap.add_argument("night")
+    ap.add_argument("--judge", default="astrocam")
+    ap.add_argument("--pad", type=int, default=1)
+    ap.add_argument("--thr", type=float, default=DARK_CHUNK_MAG)
+    a = ap.parse_args()
+    print(json.dumps(verdict(a.night, a.judge, a.pad, a.thr)))
+
+
+if __name__ == "__main__":
+    main()
