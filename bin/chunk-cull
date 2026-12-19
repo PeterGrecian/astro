@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""chunk-cull — move a night's raw frames from cloudy 30-min chunks to trash.
+
+The daily half of the chunk rule (Peter via astro-storage, 2026-12-19), run
+on muppet where the frames are. eclipticam already leaves cloudy chunks on
+its SSD at ship (eclipticam-ship-night); astrocam writes straight to
+bigstore and xoverpi's frames land there too, so for them the filter has to
+be a cull after the night's products are made. eclipticam's hq16 and v3w are
+culled here as well, a safety net for frames a ship let through (12-15).
+
+Verdict: bin/chunk-verdict (astrocam judge, brightness.dark_chunks >= 16.5
+mag/arcsec2, padded +-1 chunk, unknown chunk = not kept). No verdict (no CSV,
+no sky_mag, NOT-SKY night) -> nothing culled. Frames outside the judge's span
+(it was not recording) are kept.
+
+Only raw frames in <hour>/ dirs move; products (sum/max/min, posters,
+sweeps, brightness.csv, summary.json, canvases) are never touched. A move is
+a same-filesystem rename to $BIGSTORE/.trash/<today>/<relpath>, which
+muppet's trash-sweeper empties after 14 days; each camera's
+chunk-cull.manifest.txt gets the restore list. A camera whose frames do not
+match their hour dirs (> 1%) is skipped.
+
+Based on astro-storage's cull-night.py (ora ~/tmp/chunkcull), same rule.
+
+Usage:
+  chunk-cull NIGHT [NIGHT ...]      dry run
+  chunk-cull --days-ago 2 --do      the timer: the night that began 2 days ago
+  --cams astrocam,xoverpi,hq16,v3w  (default all four)
+  --judge xoverpi                   for a night astrocam cannot judge
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+_ld = importlib.machinery.SourceFileLoader("chunk_verdict", str(HERE / "chunk-verdict"))
+_sp = importlib.util.spec_from_loader("chunk_verdict", _ld)
+CV = importlib.util.module_from_spec(_sp)
+_ld.exec_module(CV)
+
+BS = os.environ.get("BIGSTORE", "/mnt/bigstore/astro-data")
+TODAY = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+CAMS = {  # name: raw base (hour dirs under it), manifest
+    "astrocam": ("astrocam-frames/{n}", "astrocam-frames/chunk-cull.manifest.txt"),
+    "xoverpi": ("xoverpi-frames/night/{n}", "xoverpi-frames/chunk-cull.manifest.txt"),
+    "hq16": ("eclipticam-frames/night/{n}/hq16", "eclipticam-frames/chunk-cull.manifest.txt"),
+    "v3w": ("eclipticam-frames/night/{n}/v3w", "eclipticam-frames/chunk-cull.manifest.txt"),
+}
+G = 1e9
+
+
+def frame_time(path, name):
+    stem = name.split(".")[0]
+    if stem.isdigit() and len(stem) == 13:
+        return int(stem) / 1000
+    return os.stat(path).st_mtime
+
+
+def cull(night, cams, judge, do):
+    v = CV.verdict(night, judge)
+    if v["keep"] is None:
+        print(f"{night}: {v.get('why', 'no verdict')} -> nothing culled")
+        return 0.0
+    keep, span = v["keep"], v["span"]
+    hm = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%H:%M")
+    print(f"{night}: {judge} {v['dark']}/{v['total']} dark; keep "
+          + (", ".join(f"{hm(a)}-{hm(b)}" for a, b in keep) or "none")
+          + f"  [{'DO' if do else 'DRY RUN'}]")
+    trash = os.path.join(BS, ".trash", TODAY)
+    total = 0.0
+    for cam in cams:
+        rel_t, man = CAMS[cam]
+        base = os.path.join(BS, rel_t.format(n=night))
+        if not os.path.isdir(base):
+            print(f"  {cam:8s} no raw")
+            continue
+        go, kept, bad, n = [], 0, 0, 0
+        for h in sorted(os.listdir(base)):
+            hd = os.path.join(base, h)
+            if not (len(h) == 2 and h.isdigit() and os.path.isdir(hd)):
+                continue
+            for e in os.scandir(hd):
+                if not e.is_file():
+                    continue
+                n += 1
+                t = frame_time(e.path, e.name)
+                hr = dt.datetime.fromtimestamp(t, dt.timezone.utc)
+                lo = hr.replace(minute=0, second=0, microsecond=0)
+                if not (hr.hour == int(h) or (hr - lo).total_seconds() > 3300
+                        or (hr - lo).total_seconds() < 300):
+                    bad += 1
+                sz = e.stat().st_size
+                if not (span[0] <= t < span[1]) or any(a <= t < b for a, b in keep):
+                    kept += sz
+                else:
+                    go.append((e.path, sz))
+        if bad > 0.01 * max(n, 1):
+            print(f"  {cam:8s} SKIPPED: {bad} of {n} files outside their hour dir")
+            continue
+        gb = sum(s for _, s in go)
+        total += gb
+        print(f"  {cam:8s} cull {len(go):6d} files {gb / G:6.1f}G   keep {kept / G:6.1f}G")
+        if do and go:
+            with open(os.path.join(BS, man), "a") as m:
+                m.write(f"# {night} {cam} chunk-cull {TODAY}: {judge} verdict, keep "
+                        f"{[f'{hm(a)}-{hm(b)}' for a, b in keep]}; restore: mv {trash}/<path> {BS}/<path>\n")
+                for p, _ in go:
+                    rel = os.path.relpath(p, BS)
+                    dst = os.path.join(trash, rel)
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    os.rename(p, dst)
+                    m.write(rel + "\n")
+            for h in os.listdir(base):
+                hd = os.path.join(base, h)
+                if len(h) == 2 and h.isdigit() and os.path.isdir(hd) and not os.listdir(hd):
+                    os.rmdir(hd)
+    print(f"  TOTAL    cull {total / G:.1f}G")
+    return total
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    ap.add_argument("nights", nargs="*")
+    ap.add_argument("--days-ago", type=int, help="the night that began N days ago (UTC date)")
+    ap.add_argument("--cams", default=",".join(CAMS))
+    ap.add_argument("--judge", default="astrocam")
+    ap.add_argument("--do", action="store_true")
+    a = ap.parse_args()
+    nights = list(a.nights)
+    if a.days_ago is not None:
+        nights.append((dt.date.today() - dt.timedelta(days=a.days_ago)).isoformat())
+    if not nights:
+        ap.error("give NIGHT(s) or --days-ago")
+    try:
+        os.system(f"ionice -c3 -p {os.getpid()} >/dev/null 2>&1")
+    except Exception:
+        pass
+    cams = [c for c in a.cams.split(",") if c]
+    for n in nights:
+        cull(n, cams, a.judge, a.do)
+
+
+if __name__ == "__main__":
+    main()

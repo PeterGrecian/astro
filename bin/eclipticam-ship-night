@@ -254,8 +254,11 @@ copied=0 freed=0
 # list is kept as .chunk-excluded.txt (shipped) with the verdict beside it.
 chunk_excludes() {   # night -> writes $SRC_ROOT/$night/.chunk-excluded.txt, echoes count
   local night="$1" v
-  v=$(ssh $SSH_OPTS "$SSH_TARGET" "cd ~/astro && .venv/bin/python bin/chunk-verdict '$night'" 2>/dev/null) || v=""
+  v=$(ssh $SSH_OPTS "$SSH_TARGET" "cd ~/astro && .venv/bin/python bin/chunk-verdict '$night'" 2>"$SRC_ROOT/$night/.chunk-verdict.err") || v=""
   printf '%s\n' "$v" > "$SRC_ROOT/$night/.chunk-verdict.json"
+  # no answer at all (ssh or the tool failed) is not "no data": say so, so the
+  # caller can hold the night back rather than ship it whole (12-15 did)
+  python3 -c 'import json,sys; json.loads(sys.argv[1])' "$v" 2>/dev/null || { echo FAIL; return; }
   python3 - "$SRC_ROOT/$night" "$v" <<'PYX'
 import json, os, sys
 nd, v = sys.argv[1], sys.argv[2]
@@ -288,6 +291,14 @@ for night in "${NIGHTS[@]}"; do
   EXCL=()
   if [ "$CHUNKS" -eq 1 ] && { compgen -G "$SRC_ROOT/$night/*/*/*.fits.fz" >/dev/null 2>&1; }; then
     nex=$(chunk_excludes "$night")
+    if [ "$nex" = FAIL ]; then
+      if [ -n "${PROTECTED[$night]:-}" ]; then
+        log "  [$night] no chunk verdict ($(head -c 200 "$SRC_ROOT/$night/.chunk-verdict.err" 2>/dev/null | tr '\n' ' ')) — held back, retry next run"
+        rc_any=1; continue
+      fi
+      log "  [$night] no chunk verdict and leaving the safety window — shipping all"
+      nex=0
+    fi
     if [ "${nex:-0}" -gt 0 ]; then
       EXCL=(--exclude-from="$SRC_ROOT/$night/.chunk-excluded.txt")
       log "  [$night] $nex frame(s) in cloudy chunks stay home ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["dark"], "/", d["total"], "dark,", d["judge"])' "$SRC_ROOT/$night/.chunk-verdict.json" 2>/dev/null))"

@@ -15,7 +15,9 @@ Output (JSON on stdout):
   {"night", "judge", "dark", "total", "pad", "keep": [[t0, t1], ...] | null}
 t0/t1 are UTC epoch seconds, t1 exclusive. keep = null means NO VERDICT
 (no CSV, no sky_mag, NOT-SKY night): the caller keeps everything. A chunk
-whose median is unknown (frames but none usable) counts as KEEP, not cloud.
+whose median is unknown (frames but none usable: astrocam's cover shut, an
+excluded spell) is NOT kept, as in astro-storage's cull (2026-12-19: the
+old unknown = keep shipped 12-16's cover-closed dusk, 327 hq16 frames).
 Chunks outside the judge's CSV entirely (it was not recording) are not in
 `keep`; callers must treat time outside [first, last] of the judge's chunks
 as keep too, so `span` gives that range.
@@ -46,8 +48,7 @@ def verdict(night, judge="astrocam", pad=1, thr=DARK_CHUNK_MAG):
     if dark is None:
         out["why"] = f"no {judge} verdict (no sky_mag, or NOT-SKY)"
         return out
-    # unknown median -> keep (None means keep, as told to astro-storage)
-    good = {c for c, m, d in rows if d or m is None}
+    good = {c for c, m, d in rows if d}        # unknown median -> not kept (astro-storage's rule)
     padded = {c + k for c in good for k in range(-pad, pad + 1)}
     spans = []
     for c in sorted(padded):
