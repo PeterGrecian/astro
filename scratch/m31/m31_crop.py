@@ -1,0 +1,46 @@
+"""Crop a derot-sky stack around M31 and render it: asinh stretch, M31/M32/M110/nu And marked,
+degree scale bar measured off the camera model at the crop's own position.
+usage: m31_crop.py STACKDIR CAMMODEL REF_ISO OUT.png [half-size px]"""
+import sys, datetime as dt, numpy as np
+from astropy.io import fits
+from PIL import Image, ImageDraw
+sys.path.insert(0, __import__("os").path.expanduser("~/astro"))
+from astro.skyglow import CameraModel
+d, cmf, ref, out = sys.argv[1:5]; half = int(sys.argv[5]) if len(sys.argv) > 5 else 220
+LAT, LON = np.radians(51.395), -0.292
+t = dt.datetime.fromisoformat(ref)
+def enu(ra, de):
+    ra, de = np.radians(ra), np.radians(de)
+    jd = t.timestamp() / 86400 + 2440587.5
+    H = np.radians((280.46061837 + 360.98564736629 * (jd - 2451545)) % 360) + np.radians(LON) - ra
+    return np.array([-np.cos(de) * np.sin(H), np.sin(de) * np.cos(LAT) - np.cos(de) * np.cos(H) * np.sin(LAT),
+                     np.sin(de) * np.sin(LAT) + np.cos(de) * np.cos(H) * np.cos(LAT)])
+m = CameraModel(cmf)
+h = fits.open(f"{d}/derot-sky.fits")
+img = np.asarray(h[0].data, float); wt = np.asarray(h[1].data, float) if len(h) > 1 else np.ones_like(img)
+if img.ndim == 3: img = img.sum(0)
+cx, cy = (float(a) for a in m.project(enu(10.6847, 41.2687)))
+x0, y0 = int(cx) - half, int(cy) - half
+x1, y1 = min(x0 + 2 * half, img.shape[1]), min(y0 + 2 * half, img.shape[0]); x0, y0 = max(x0, 0), max(y0, 0)
+c = img[y0:y1, x0:x1]; w = wt[y0:y1, x0:x1]; good = w > 0.2 * np.nanmax(w)
+c = np.where(good, c, np.nan)
+bg = np.nanmedian(c); sd = 1.4826 * np.nanmedian(np.abs(c - bg))
+s = np.clip(np.arcsinh((c - bg) / (2 * sd)) / np.arcsinh(60), 0, 1)
+s = np.nan_to_num(s, nan=0)
+up = 3
+im = Image.fromarray((s * 255).astype(np.uint8)).resize((s.shape[1] * up, s.shape[0] * up), Image.NEAREST).convert("RGB")
+dr = ImageDraw.Draw(im)
+for name, ra, de in [("M31", 10.6847, 41.2687), ("M32", 10.674, 40.865), ("M110", 10.092, 41.685), ("nu And", 12.453, 41.079)]:
+    x, y = (float(a) for a in m.project(enu(ra, de))); X, Y = (x - x0) * up, (y - y0) * up
+    r = 14 if name != "M31" else 40
+    dr.ellipse([X - r, Y - r, X + r, Y + r], outline=(0, 122, 255)); dr.text((X + r + 3, Y - 6), name, fill=(0, 122, 255))
+# 1 degree scale bar: pixel distance between M31 and a point 1 deg north of it in Dec
+a = np.array(m.project(enu(10.6847, 41.2687))); b = np.array(m.project(enu(10.6847, 42.2687)))
+L = float(np.hypot(*(b - a))) * up
+H_, W_ = im.size[1], im.size[0]
+dr.line([20, H_ - 25, 20 + L, H_ - 25], fill=(224, 224, 224), width=3)
+dr.text((20, H_ - 45), f"1 deg ({L / up:.0f} px, {60 / (L / up):.2f} arcmin/px here)", fill=(224, 224, 224))
+dr.text((10, 8), f"astrocam M31, {d.rstrip('/').split('/')[-1]}, ref {ref[:16]}Z, crop x{x0}-{x1} y{y0}-{y1}, x{up} nearest",
+        fill=(142, 142, 147))
+im.save(out); print("wrote", out, "M31 at", round(cx), round(cy), "bg", bg, "sd", sd, "deg px", L / up,
+                    "M31 peak sigma", float((img[int(cy) - 2:int(cy) + 3, int(cx) - 2:int(cx) + 3].max() - bg) / sd))
