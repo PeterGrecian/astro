@@ -25,8 +25,11 @@ for d, c, w in [(ref, rc, rw)] + [(d, crop(load(d)[0]), crop(load(d)[1])) for d 
         dy, dx = (j if j < F.shape[0] // 2 else j - F.shape[0]), (i if i < F.shape[1] // 2 else i - F.shape[1])
         c, w = ndshift(np.nan_to_num(c), (dy, dx), order=0), ndshift(w, (dy, dx), order=0)
     else: dy = dx = 0
+    # photometric scale onto the reference: stars' high-pass flux (exposure 15 s vs 60 s, transparency)
+    a, b = hp(c, w), rh; k = (a > np.percentile(a, 99.5)) & (b > 0)
+    f = float((a[k] * b[k]).sum() / (a[k] ** 2).sum()); c = c * f
     s = noise(c, w); good = (w > 0.2 * w.max()).astype(float)
-    print(f"{d}: shift ({dx:+d},{dy:+d}) px, noise {s:.3f}, weight {1 / s ** 2:.1f}")
+    print(f"{d}: shift ({dx:+d},{dy:+d}) px, flux scale {f:.3f}, noise {s:.3f}, weight {1 / s ** 2:.1f}")
     num += good * np.nan_to_num(c) / s ** 2; den += good / s ** 2
 comb = np.where(den > 0, num / np.maximum(den, 1e-12), np.nan)
 full = np.full_like(R, np.nan); fw = np.zeros_like(R)
