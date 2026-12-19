@@ -5,7 +5,8 @@ instrument: astrocam
 date: 2026-10-21
 night: 2026-10-20
 camera: astrocam
-taken: 2026-10-09..2026-10-20
+taken: [2026-10-09, 2026-10-20]
+series: astrocam-rings
 tags: [astrocam, interference, flat-field, ir-filter, derotation, follow-up]
 follows: 2026-10-10-astrocam-rings
 source:
@@ -132,3 +133,39 @@ moves, in a way a lens effect would not.
 - The 10-10 note's centre, strength and three-checkable-claims reading
   still describe the pattern. Its cause does not: claims 1 and 2 (a tilted
   cover and a 10-micrometre air gap) are withdrawn.
+
+## Where it stands (December 2026)
+
+This is an investigation in progress. What is settled:
+
+- The rings are **fixed to the camera**, centred about 9 to 12 degrees from
+  the lens axis, and the same through three changes of glass, sensor
+  board and pointing.
+- They are **faint**: about 0.3% of the sky in green, 2.1% in red and 1.6%
+  in blue. No single frame shows them; a whole night does.
+- They are **not** the cover glass, a thin air gap, the lens coating, the
+  pixel grid, or an artefact of taking the median.
+- In a stacked picture they show up as **circles round Polaris**, because
+  turning the frames about the pole sweeps anything fixed to the camera
+  into circles about it. That is not where they are centred.
+
+What is still open:
+
+- **The cause.** The infrared-cut filter's ripple fits the colours, but it is a
+  hypothesis: the filter's curve is not published, and the narrowband
+  test has not been done.
+- **They drift within a night.** Maps made every 70 minutes on 10-09
+  showed the rings moving, which a filter fixed in the camera does not
+  obviously explain.
+- **Whether the HQ cameras have them too.** HQ16 has its own, separate
+  filter, so the same test there says whether it is this module or this
+  kind of filter.
+
+What comes next: a rolling two-hour ring map, built per colour with the
+clipped average. It shows how the rings move through the night, and it is
+also the correction the stacks need.
+
+A separate ring, from a dried water spot on the lens after the wet nights of
+late October, appears elsewhere in the frame from 10-25. It is unrelated
+to these.
+
