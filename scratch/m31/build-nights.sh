@@ -6,6 +6,9 @@ set -u
 cd ~/astro; PY=~/astro/.venv/bin/python; export DEROT_CAMERA=astrocam BIGSTORE=/mnt/bigstore/astro-data
 SEEDS=(/mnt/bigstore/astro-data/astrocam-frames/2026-10-07/skyglow-cammodel.json ~/astro/astrocam/cammodel-2026-09-22.json)
 J=${J:-3}
+# MAXR: glow-fit gate (1.5 default). It reads moonlight as cloud (10-05: a flat 2.4 all window), so the
+# moonlit nights run with MAXR=1000 and a star-count gate instead: <night>/windows.json from m31_windows.py.
+MAXR=${MAXR:-1.5}
 for n in "$@"; do
   o=~/tmp/m31/build/$n; mkdir -p $o; L=$o/log; echo "=== $n $(date -u +%H:%M)" | tee -a $L
   read REF FROM TO < <($PY - "$n" <<'PY'
@@ -28,9 +31,10 @@ PY
     done; done
     [[ -s $o/cammodel.json ]] || { echo "$n refine FAILED" | tee -a $L; continue; }
   fi
-  [[ -s $o/align.npy ]] || $PY bin/derot-sky align $o/cammodel.json $n --glow $o/skyglow-model.npz -j $J -o $o/align.npy >> $L 2>&1 || echo "$n align FAILED, stacking unaligned" | tee -a $L
+  [[ -s $o/align.npy ]] || $PY bin/derot-sky align $o/cammodel.json $n --glow $o/skyglow-model.npz --max-ratio $MAXR -j $J -o $o/align.npy >> $L 2>&1 || echo "$n align FAILED, stacking unaligned" | tee -a $L
+  WIN=""; [[ -s $o/windows.json ]] && WIN="--windows $o/windows.json"
   AL=""; [[ -s $o/align.npy ]] && AL="--align $o/align.npy"
-  [[ -s $o/stack/derot-sky.fits ]] || $PY -u bin/derot-sky stack $o/cammodel.json $n --glow $o/skyglow-model.npz --ref-utc $REF --from $FROM --to $TO $AL -j $J -o $o/stack >> $L 2>&1 || { echo "$n stack FAILED" | tee -a $L; continue; }
+  [[ -s $o/stack/derot-sky.fits ]] || $PY -u bin/derot-sky stack $o/cammodel.json $n --glow $o/skyglow-model.npz --ref-utc $REF --from $FROM --to $TO $WIN --max-ratio $MAXR $AL -j $J -o $o/stack >> $L 2>&1 || { echo "$n stack FAILED" | tee -a $L; continue; }
   grep -E "frames stacked|noise sigma" $L | tail -2; echo "$n DONE $(date -u +%H:%M)" | tee -a $L
 done
 echo ALLDONE
