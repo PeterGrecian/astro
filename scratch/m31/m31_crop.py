@@ -6,7 +6,7 @@ from astropy.io import fits
 from PIL import Image, ImageDraw
 sys.path.insert(0, __import__("os").path.expanduser("~/astro"))
 from astro.skyglow import CameraModel
-d, cmf, ref, out = sys.argv[1:5]; half = int(sys.argv[5]) if len(sys.argv) > 5 else 220
+d, cmf, ref, out = sys.argv[1:5]; half = int(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5].isdigit() else 220
 LAT, LON = np.radians(51.395), -0.292
 t = dt.datetime.fromisoformat(ref)
 def enu(ra, de):
@@ -36,15 +36,22 @@ bg = np.nanmedian(c); sd = 1.4826 * np.nanmedian(np.abs(c - bg))
 s = np.clip(np.arcsinh((c - bg) / (2 * sd)) / np.arcsinh(60), 0, 1)
 s = np.nan_to_num(s, nan=0)
 CLEAN = "--clean" in sys.argv          # Field notes: no labels, smooth Gaussian upsampling, scale bar only
-up = 3
+NOTE_LABELS = "--note-labels" in sys.argv   # field notes, labelled twin: smooth like --clean, marks drawn, no debug line
+CLEAN = CLEAN or NOTE_LABELS
+up = int(sys.argv[sys.argv.index("--up") + 1]) if "--up" in sys.argv else 3   # field notes: --up 6 with half 110 is 2x magnification
 if CLEAN:
     from scipy.ndimage import zoom, gaussian_filter as gf
     sm = gf(zoom(s, up, order=3), 0.5 * up)     # cubic resample, then a Gaussian of half an input pixel
     im = Image.fromarray((np.clip(sm, 0, 1) * 255).astype(np.uint8)).convert("RGB")
 else:
     im = Image.fromarray((s * 255).astype(np.uint8)).resize((s.shape[1] * up, s.shape[0] * up), Image.NEAREST).convert("RGB")
+from PIL import ImageFont
+try:
+    FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", max(11, im.size[1] // 45)) if CLEAN else None
+except OSError:
+    FONT = None
 dr = ImageDraw.Draw(im)
-if CLEAN: dr = ImageDraw.Draw(Image.new("RGB", im.size))   # draw the marks onto a throwaway canvas
+if CLEAN and not NOTE_LABELS: dr = ImageDraw.Draw(Image.new("RGB", im.size))   # draw the marks onto a throwaway canvas
 # M31 catalogue ellipse, 190 x 60 arcmin at PA 35 deg, traced on the sky through the camera model
 pa, A, B = np.radians(35), 95 / 60, 30 / 60
 pts = []
@@ -55,18 +62,25 @@ for th in np.linspace(0, 2 * np.pi, 120):
     pts.append(((x + DX - x0) * up, (y + DY - y0) * up))
 dr.line(pts + [pts[0]], fill=(0, 122, 255), width=2)
 X, Y = (cx - x0) * up, (cy - y0) * up
-dr.text((X + 10, Y - 40), "M31", fill=(0, 122, 255))
+if FONT:   # field notes: put the name just outside the ellipse at the end of its short axis, off the glow
+    ex, ey = pts[30]; vx, vy = ex - X, ey - Y; n_ = max(np.hypot(vx, vy), 1)
+    dr.text((ex + 25 * vx / n_ - FONT.size, ey + 25 * vy / n_ - FONT.size / 2), "M31", fill=(0, 122, 255), font=FONT)
+else:
+    dr.text((X + 10, Y - 40), "M31", fill=(0, 122, 255))
 for name, ra, de in [("M32", 10.674, 40.865), ("M110", 10.092, 41.685), ("nu And", 12.453, 41.079)]:
     x, y = (float(a) for a in m.project(enu(ra, de))); x, y = x + DX, y + DY; X, Y = (x - x0) * up, (y - y0) * up
-    r = 14
-    dr.ellipse([X - r, Y - r, X + r, Y + r], outline=(0, 122, 255)); dr.text((X + r + 3, Y - 6), name, fill=(0, 122, 255))
+    r = 14 * (2 if FONT else 1)
+    dr.ellipse([X - r, Y - r, X + r, Y + r], outline=(0, 122, 255), width=2 if FONT else 1)
+    dr.text((X + r + 4, Y - (14 if FONT else 6)), name, fill=(0, 122, 255), font=FONT)
 dr = ImageDraw.Draw(im)
 # 1 degree scale bar: pixel distance between M31 and a point 1 deg north of it in Dec
 a = np.array(m.project(enu(10.6847, 41.2687))); b = np.array(m.project(enu(10.6847, 42.2687)))
 L = float(np.hypot(*(b - a))) * up
 H_, W_ = im.size[1], im.size[0]
-dr.line([20, H_ - 25, 20 + L, H_ - 25], fill=(224, 224, 224), width=3)
-dr.text((20, H_ - 45), f"1 deg ({L / up:.0f} px, {60 / (L / up):.2f} arcmin/px here)", fill=(224, 224, 224))
+fs = FONT.size if FONT else 10
+dr.line([20, H_ - 25, 20 + L, H_ - 25], fill=(224, 224, 224), width=3 if not FONT else 5)
+dr.text((20, H_ - 35 - fs), "1 degree" if CLEAN else f"1 deg ({L / up:.0f} px, {60 / (L / up):.2f} arcmin/px here)",
+        fill=(224, 224, 224), font=FONT)   # field notes: just "1 degree" (Peter 12-20)
 if not CLEAN: dr.text((10, 8), f"astrocam M31, {d.rstrip('/').split('/')[-1]}, ref {ref[:16]}Z, crop x{x0}-{x1} y{y0}-{y1}, x{up} nearest, labels shifted ({DX:+d},{DY:+d}) px to nu And",
         fill=(142, 142, 147))
 im.save(out); print("wrote", out, "M31 at", round(cx), round(cy), "bg", bg, "sd", sd, "deg px", L / up,

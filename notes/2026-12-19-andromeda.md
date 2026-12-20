@@ -5,35 +5,44 @@ instrument: astrocam
 date: 2026-12-19
 night: 2026-10-13
 camera: astrocam-v3
-taken: [2026-10-09, 2026-10-13]
-nights: 3
+taken: [2026-10-07, 2026-10-13]
+nights: 4
 tags: [m31, andromeda, galaxy, astrocam, derotation, stacking, quests]
 source:
-  frames: "astrocam v3, epoch 3 (pointing alt 59 az 25), frames of 14.9 s in M31's evening pass through the field: 2026-10-09 286 frames 19:26-22:36 UTC; 2026-10-10 375 frames 19:22-22:32 (clouded after ~21:10); 2026-10-13 553 frames 19:10-22:20. 1214 frames, about 5.0 h"
+  frames: "astrocam v3, epoch 3 (pointing alt 59 az 25), in M31's evening pass through the field. Four-night version adds 2026-10-07: 184 frames of 59.9 s, 19:34-22:44 UTC (1398 frames, ~8.1 h). Three nights, frames of 14.9 s: 2026-10-09 286 frames 19:26-22:36 UTC; 2026-10-10 375 frames 19:22-22:32 (clouded after ~21:10); 2026-10-13 553 frames 19:10-22:20. 1214 frames, about 5.0 h"
   stack: "each night de-rotated onto the sky at one sidereal time (10-13 19:40 UTC) by derot-sky stack --align, registered to <=3 px, put on a common flux scale from field stars and inverse-variance combined (astro-science #1187, scratch/m31/m31_combine.py)"
-  render: "scratch/m31/m31_crop.py --clean: 3x cubic resample then a Gaussian of half an input pixel, asinh stretch; 1 degree scale bar measured off the camera model at M31's position (1.46 arcmin per pixel here)"
+  render: "scratch/m31/m31_crop.py STACK CAMMODEL 2026-10-13T19:40:00+00:00 OUT 110 --up 6 --clean (labelled twin: --note-labels), stacks muppet ~/tmp/m31/stack-3n and stack-4n, camera model astrocam-frames/2026-10-13/skyglow-cammodel.json: 6x cubic resample then a Gaussian of half an input pixel, asinh stretch; 1 degree scale bar measured off the camera model at M31's position (1.46 arcmin per pixel here)"
   geometry: "M31 lies 33-37 deg off-axis, about 150 px in from the right-hand edge of the frame; the camera model is ~0.3 deg off at that edge, corrected on nu And's star (+11 px)"
 figures:
-  - src: astro/notes/figs/2026-12-19-andromeda/m31.png
-    crop: [0, 36, 1122, 1257]
-    field: "about 9° × 10°, 1° scale bar drawn in"
+  - src: astro/notes/figs/2026-12-19-andromeda/m31-3n.png
+    taken: [2026-10-09, 2026-10-13]
+    field: "about 5.4° × 5.4°, 1° scale bar drawn in"
     caption: >
-      The Andromeda galaxy, M31, from three October nights: 1214 frames of
-      15 seconds, about five hours, each turned to the same moment of the
-      sky and added. The bright, elongated glow is the inner part of the
-      galaxy's disc, tilted almost edge-on to us. It sat right at the edge of
-      the camera's view, so this is a corner of a much wider picture,
-      enlarged three times. The black on the right is beyond the edge of the
-      frame; close to it fewer frames saw the sky, so it is grainier.
-  - src: astro/notes/figs/2026-12-19-andromeda/m31-labelled.png
-    crop: [0, 36, 1122, 1257]
-    field: "about 9° × 10°, 1° scale bar drawn in"
+      The Andromeda galaxy, M31, from three October nights (9, 10 and 13
+      October): 1214 frames of 15 seconds, 5.0 hours of exposure, each turned
+      to the same moment of the sky and added. The bright, elongated glow is
+      the inner part of the galaxy's disc, tilted almost edge-on to us. It
+      sat right at the edge of the camera's view, so this is a small corner
+      of a much wider picture, enlarged six times.
+  - src: astro/notes/figs/2026-12-19-andromeda/m31-4n.png
+    taken: [2026-10-07, 2026-10-13]
+    field: "about 5.4° × 5.4°, 1° scale bar drawn in"
     caption: >
-      The same, labelled. The ellipse is the galaxy's full extent in the
-      catalogue, 190 by 60 arcminutes, so it reaches well beyond the glow
-      that shows here. The circles mark its two companion galaxies, M32 and
-      M110, neither of which shows, and the star nu Andromedae, which was
-      used to put the labels in the right place.
+      The same with a fourth night added, 7 October: 184 frames of 60
+      seconds on top of the three nights' 1214 frames of 15 seconds, 1398
+      frames and 8.1 hours of exposure in all. The nights were put on one
+      brightness scale from the stars around the galaxy, which is what lets
+      one-minute and 15 second frames be added together.
+  - src: astro/notes/figs/2026-12-19-andromeda/m31-3n-labelled.png
+    taken: [2026-10-09, 2026-10-13]
+    field: "about 5.4° × 5.4°, 1° scale bar drawn in"
+    caption: >
+      The three-night picture, labelled (5.0 hours of exposure). The ellipse
+      is the galaxy's full extent in the catalogue, 190 by 60 arcminutes, so
+      it reaches well beyond the glow that shows here. The circles mark its
+      two companion galaxies, M32 and M110, neither of which shows, and the
+      star nu Andromedae, which was used to put the labels in the right
+      place.
 ---
 
 Peter, on seeing it: *"most definitely a galaxy."*
@@ -56,10 +65,11 @@ the camera's own model of its geometry is least sure; it was about a third
 of a degree out there, and was put right on a nearby star, nu Andromedae.
 No camera sees M31 now.
 
-So this picture is a small corner, cut from near the edge of three
-nights' stacks, each night turned to the same moment of the sky so the
-galaxy stays put. The nights were put on one brightness scale using the
-stars around it, and added.
+So these pictures are a small corner, cut from near the edge of the
+night stacks, each night turned to the same moment of the sky so the galaxy
+stays put, then put on one brightness scale using the stars around it, and
+added: three nights of 15 second frames, and the same with a night of
+one-minute frames added.
 
 ## What shows, and what does not
 
