@@ -10,6 +10,19 @@ The deliverables pipeline itself is unchanged — we shell out to
 module is the testable core that decides *when* to run it; the
 daemon at bin/astro-process is a thin loop around `tick_once()`.
 
+Two queues (12-21, the morning critical path):
+  brightness  `publish-night-cam --phase brightness` the moment a camera's
+              dawn flag is seen: the per-frame brightness pass, then the
+              chart, combined charts and calendar row. At most 2 at once,
+              astrocam first (it is the cloud benchmark).
+  images      `--phase images`: stacks, sweeps, derot, fans. ONE at a time,
+              niced + ionice idle, never while a brightness job runs or is
+              due, not before astrocam's brightness on a morning, and only
+              when memory/IO pressure allow (`gate_reason`). Pending nights
+              persist in state.json as pending_process.images_pending_nights.
+A run that finds no frames (rc 3) or fails keeps its flag and is retried
+hourly; the dawn flag is given up 4 h after the night's noon end.
+
 Module name "dispatch" (not "process") avoids the clash with the
 existing astro.process subpackage (bayer / brightness / derot / ...).
 """
@@ -18,51 +31,191 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import threading
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
 from .config import CameraConfig
-from .nightdir import night_of
+from .nightdir import night_window
 from .state import load_state, state_path
 
 
 # Match the daemon's per-camera CameraLoop in bin/astro-state: writes
 # pending_process via decide() in astro.state.
 PENDING_FLAGS = ("dusk_window_complete", "dawn_window_complete")
+DAWN = "dawn_window_complete"
+DUSK = "dusk_window_complete"
+IMAGES_KEY = "images_pending_nights"     # list of nights whose images are due
+PRIORITY = ("astrocam",)                 # first in both queues
+MAX_BRIGHTNESS = 2
+NICE_BRIGHTNESS, NICE_IMAGES = 5, 15     # absolute targets (the unit runs at 10)
+NO_FRAMES_RC = 3
+RETRY_S = 3600
+GIVEUP_AFTER_END_H = 4                   # night N ends N+1 12:00 UTC -> 16:00
+IMAGES_MAX_ATTEMPTS = 3
+HOLD_FOR_ASTROCAM_UTC = (3, 10)          # image jobs wait for astrocam's dawn
+GATE_MAX_HOLD_S = 2 * 3600
+# hardware (#1194) first guesses: hold image jobs while memory or IO is
+# under pressure or free memory is short (2.5 GiB, or 30% on a small host).
+GATE = {"mem_some_avg60": 10.0, "io_full_avg60": 10.0,
+        "mem_avail_gib": 2.5, "mem_avail_frac": 0.3}
+
+_sync_lock = threading.Lock()
+_bright: dict[str, threading.Thread] = {}
+_image: dict[str, object] = {"thread": None, "what": None}
+_children: set[int] = set()              # pids of our publish-night-cam runs
+_retry: dict[tuple, datetime] = {}       # (camera, phase, night) -> not before
+_attempts: dict[tuple, int] = {}
+_hold: dict[str, object] = {"reason": None, "gate_since": None}
 
 
-def _publish_cmd(repo_root: Path, camera: str, night: str) -> list[str]:
-    return [str(repo_root / "bin" / "publish-night-cam"),
-            "--camera", camera, "--night", night]
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def giveup_time(night: str) -> datetime:
+    return night_window(night)[1] + timedelta(hours=GIVEUP_AFTER_END_H)
+
+
+# --- state.json ------------------------------------------------------------
+
+def _update_pending(path: Path, log: logging.Logger, clear: Iterable[str] = (),
+                    night: str | None = None, add_images: str | None = None,
+                    drop_images: str | None = None) -> None:
+    """Read-modify-write pending_process in one state.json.
+
+    clear: flags to set False, each only if its recorded night
+      (<flag>_night) is `night` or unrecorded: a flag set again for a newer
+      night while the run went on is left set.
+    add_images / drop_images: a night to add to / remove from IMAGES_KEY."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        log.warning(f"state: cannot read {path}: {e}")
+        return
+    pending = dict(data.get("pending_process") or {})
+    for flag in clear:
+        if not pending.get(flag):
+            continue
+        rec = pending.get(f"{flag}_night")
+        if night and rec and rec != night:
+            log.info(f"state: {flag} is now for {rec}, not {night}: left set")
+            continue
+        pending[flag] = False
+    nights = list(pending.get(IMAGES_KEY) or [])
+    if add_images and add_images not in nights:
+        nights.append(add_images)
+    if drop_images in nights:
+        nights.remove(drop_images)
+    pending[IMAGES_KEY] = sorted(nights)
+    data["pending_process"] = pending
+    data["written_at_utc"] = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        path.write_text(json.dumps(data, indent=2))
+    except OSError as e:
+        log.warning(f"state: cannot write {path}: {e}")
 
 
 def _reset_pending(state_path_: Path, flag: str, log: logging.Logger,
                    night: str | None = None) -> None:
-    """Set pending_process[flag] = False after handling it, unless the flag
-    now belongs to a newer night (set again while the run went on)."""
+    _update_pending(state_path_, log, clear=[flag], night=night)
+
+
+# --- host load -------------------------------------------------------------
+
+def _psi(kind: str, line: str, field: str = "avg60") -> float:
     try:
-        data = json.loads(state_path_.read_text())
-    except (OSError, json.JSONDecodeError) as e:
-        log.warning(f"reset: cannot read {state_path_}: {e}")
-        return
-    pending = dict(data.get("pending_process") or {})
-    if not pending.get(flag):
-        return
-    if night and pending.get(f"{flag}_night", night) != night:
-        log.info(f"reset: {flag} is now for {pending[f'{flag}_night']}, "
-                 f"not {night}: left set")
-        return
-    pending[flag] = False
-    data["pending_process"] = pending
-    data["written_at_utc"] = datetime.now(timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%SZ")
+        for ln in Path(f"/proc/pressure/{kind}").read_text().splitlines():
+            if ln.startswith(line):
+                return float(dict(kv.split("=") for kv in ln.split()[1:])[field])
+    except (OSError, KeyError, ValueError):
+        pass
+    return 0.0
+
+
+def _meminfo() -> dict[str, int]:
+    out = {}
     try:
-        state_path_.write_text(json.dumps(data, indent=2))
-    except OSError as e:
-        log.warning(f"reset: cannot write {state_path_}: {e}")
+        for ln in Path("/proc/meminfo").read_text().splitlines():
+            k, v = ln.split(":", 1)
+            out[k] = int(v.split()[0]) * 1024
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def gate_reason() -> str | None:
+    """Why an image job should not start now, or None."""
+    ms = _psi("memory", "some")
+    if ms > GATE["mem_some_avg60"]:
+        return f"memory pressure {ms:.0f}% (some avg60)"
+    io = _psi("io", "full")
+    if io > GATE["io_full_avg60"]:
+        return f"IO pressure {io:.0f}% (full avg60)"
+    mi = _meminfo()
+    if mi.get("MemTotal"):
+        need = min(GATE["mem_avail_gib"] * 2**30,
+                   GATE["mem_avail_frac"] * mi["MemTotal"])
+        if mi.get("MemAvailable", 0) < need:
+            return (f"MemAvailable {mi['MemAvailable']/2**30:.1f} GiB "
+                    f"< {need/2**30:.1f} GiB")
+    return None
+
+
+def default_jobs() -> int:
+    """publish-night-cam's own default: min(cores, RAM GiB), 1..8."""
+    cores = os.cpu_count() or 1
+    gib = _meminfo().get("MemTotal", 0) // 2**30
+    return max(1, min(8, cores, gib))
+
+
+def image_jobs() -> int:
+    """--jobs for an image run: what is free now, never above the default."""
+    cores = os.cpu_count() or 1
+    samples = []
+    for _ in range(5):
+        try:
+            r = Path("/proc/loadavg").read_text().split()[3].split("/")[0]
+            samples.append(max(0, int(r) - 1))      # minus the reader
+        except (OSError, ValueError, IndexError):
+            pass
+        time.sleep(0.2)
+    other = round(sum(samples) / len(samples)) if samples else 0
+    return max(1, min(default_jobs(), cores - 1 - other))
+
+
+def _ours(pid: int) -> bool:
+    """pid is one of our runs or a descendant (bash forks subshells that
+    carry the same command line)."""
+    for _ in range(8):
+        if pid in _children:
+            return True
+        try:
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return False
+        if pid <= 1:
+            return False
+    return False
+
+
+def other_publish_running() -> bool:
+    """A publish-night-cam we did not start (derot-after-ship, a backfill)."""
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            argv = (d / "cmdline").read_bytes().split(b"\0")[:2]
+        except OSError:
+            continue
+        if any(a.endswith(b"bin/publish-night-cam") for a in argv) \
+                and not _ours(int(d.name)):
+            return True
+    return False
 
 
 def _sync_repo(repo_root: Path, log: logging.Logger) -> None:
@@ -81,28 +234,49 @@ def _sync_repo(repo_root: Path, log: logging.Logger) -> None:
         log.info(line)
 
 
-def run_for_camera(camera: str, night: str, repo_root: Path,
-                   log: logging.Logger,
-                   dry_run: bool = False) -> int:
-    """Invoke publish-night-cam for one (camera, night). Returns rc."""
-    cmd = _publish_cmd(repo_root, camera, night)
-    log.info(f"[{camera}/{night}] running: {' '.join(cmd)}")
+def _publish_cmd(repo_root: Path, camera: str, night: str) -> list[str]:
+    return [str(repo_root / "bin" / "publish-night-cam"),
+            "--camera", camera, "--night", night]
+
+
+def run_phase(camera: str, night: str, phase: str, repo_root: Path,
+              log: logging.Logger, nice: int | None = None,
+              jobs: int | None = None, dry_run: bool = False) -> int:
+    """publish-night-cam --phase <phase> for one (camera, night). Returns rc."""
+    cmd = []
+    if nice is not None:
+        incr = nice - os.nice(0)
+        if incr > 0:
+            cmd += ["nice", "-n", str(incr)]
+    if phase == "images":
+        cmd += ["ionice", "-c", "3"]
+    cmd += _publish_cmd(repo_root, camera, night) + ["--phase", phase]
+    if jobs:
+        cmd += ["--jobs", str(jobs)]
+    log.info(f"[{camera}/{night}] {phase}: {' '.join(cmd)}")
     if dry_run:
-        log.info(f"[{camera}/{night}] dry-run: would invoke")
         return 0
     with _sync_lock:
         _sync_repo(repo_root, log)
     try:
-        result = subprocess.run(cmd, check=False)
+        p = subprocess.Popen(cmd)
     except OSError as e:
-        log.error(f"[{camera}/{night}] subprocess failed to start: {e}")
+        log.error(f"[{camera}/{night}] {phase}: failed to start: {e}")
         return -1
-    rc = result.returncode
-    if rc == 0:
-        log.info(f"[{camera}/{night}] publish-night-cam OK")
-    else:
-        log.warning(f"[{camera}/{night}] publish-night-cam rc={rc}")
+    _children.add(p.pid)
+    try:
+        rc = p.wait()
+    finally:
+        _children.discard(p.pid)
+    log.log(logging.INFO if rc == 0 else logging.WARNING,
+            f"[{camera}/{night}] {phase} rc={rc}")
     return rc
+
+
+def run_for_camera(camera: str, night: str, repo_root: Path,
+                   log: logging.Logger, dry_run: bool = False) -> int:
+    """Both phases in one run (manual use)."""
+    return run_phase(camera, night, "all", repo_root, log, dry_run=dry_run)
 
 
 def run_day_moon_tracking(camera: str, night: str, repo_root: Path,
@@ -127,81 +301,202 @@ def run_day_moon_tracking(camera: str, night: str, repo_root: Path,
     return 0
 
 
-# One worker thread per camera, so a long xoverpi stack no longer holds
-# astrocam's brightness chart back till past noon (12-20: xoverpi ran
-# 07:10-12:48 and astrocam waited behind it).
-_workers: dict[str, threading.Thread] = {}
-_sync_lock = threading.Lock()
+# --- the two jobs ----------------------------------------------------------
 
-
-def _service(camera: str, cfg, flag: str, night: str, repo_root: Path,
-             log: logging.Logger, dry_run: bool) -> int:
-    if flag == "dawn_window_complete":
-        rc = run_for_camera(camera, night, repo_root, log, dry_run=dry_run)
-    else:  # dusk_window_complete
-        rc = run_day_moon_tracking(camera, night, repo_root, log,
-                                   dry_run=dry_run)
-    if rc == 0 and not dry_run:
-        # Reset in the file that is current NOW: past noon stage 1 has
-        # carried the flag into the next night's state.json.
-        sp = state_path(cfg.frames_root, camera,
-                        when=datetime.now(timezone.utc))
-        _reset_pending(sp, flag, log, night=night)
-    log.info(f"fired: camera={camera} night={night} flag={flag} rc={rc}")
+def _brightness_job(camera: str, cfg, night: str, repo_root: Path,
+                    log: logging.Logger, dry_run: bool) -> int:
+    rc = run_phase(camera, night, "brightness", repo_root, log,
+                   nice=NICE_BRIGHTNESS, dry_run=dry_run)
+    if dry_run:
+        return rc
+    now = _now()
+    sp = state_path(cfg.frames_root, camera, when=now)  # the file current NOW
+    if rc == 0:
+        _update_pending(sp, log, clear=[DAWN], night=night, add_images=night)
+        _retry.pop((camera, "brightness", night), None)
+    elif now >= giveup_time(night):
+        log.warning(f"[{camera}/{night}] brightness rc={rc}: giving up "
+                    f"(past {giveup_time(night):%m-%d %H:%M} UTC)")
+        _update_pending(sp, log, clear=[DAWN], night=night)
+    else:
+        _retry[(camera, "brightness", night)] = now + timedelta(seconds=RETRY_S)
+        log.info(f"[{camera}/{night}] brightness rc={rc}: "
+                 f"{'no frames' if rc == NO_FRAMES_RC else 'failed'}; flag kept, "
+                 f"retry after {_retry[(camera, 'brightness', night)]:%H:%M} UTC")
     return rc
+
+
+def _images_job(camera: str, cfg, night: str, repo_root: Path,
+                log: logging.Logger, dry_run: bool, jobs: int) -> int:
+    rc = run_phase(camera, night, "images", repo_root, log,
+                   nice=NICE_IMAGES, jobs=jobs, dry_run=dry_run)
+    if dry_run:
+        return rc
+    key = (camera, "images", night)
+    _attempts[key] = _attempts.get(key, 0) + 1
+    sp = state_path(cfg.frames_root, camera, when=_now())
+    if rc in (0, NO_FRAMES_RC) or _attempts[key] >= IMAGES_MAX_ATTEMPTS:
+        if rc not in (0, NO_FRAMES_RC):
+            log.warning(f"[{camera}/{night}] images rc={rc}: giving up "
+                        f"after {_attempts[key]} attempts")
+        _update_pending(sp, log, drop_images=night)
+        _retry.pop(key, None)
+        _attempts.pop(key, None)
+    else:
+        _retry[key] = _now() + timedelta(seconds=RETRY_S)
+    return rc
+
+
+def _spawn(name: str, fn, wait: bool):
+    if wait:
+        fn()
+        return None
+    t = threading.Thread(target=fn, name=name, daemon=True)
+    t.start()
+    return t
+
+
+def _guarded(log, what, fn, *a):
+    def run():
+        try:
+            fn(*a)
+        except Exception as e:  # a worker must not die silently
+            log.error(f"{what}: {e}")
+    return run
+
+
+def _due(key, now) -> bool:
+    t = _retry.get(key)
+    return t is None or now >= t
+
+
+def _images_hold(order, states, now) -> str | None:
+    """Why no image job may start now (other than the gate), or None."""
+    if any(t.is_alive() for t in _bright.values()):
+        return "a brightness job is running"
+    for cam in order:
+        st = states.get(cam)
+        if not st or not st[1]:
+            continue
+        pend = st[1].pending_process or {}
+        if pend.get(DAWN):
+            night = pend.get(f"{DAWN}_night") or st[1].night
+            if _due((cam, "brightness", night), now):
+                return f"{cam}'s brightness is due"
+    if "astrocam" in states and states["astrocam"][1] is not None \
+            and HOLD_FOR_ASTROCAM_UTC[0] <= now.hour < HOLD_FOR_ASTROCAM_UTC[1] \
+            and states["astrocam"][1].mode != "day":
+        return "waiting for astrocam's dawn"
+    if other_publish_running():
+        return "another publish-night-cam is running"
+    return None
+
+
+def _log_hold(log, reason, now):
+    """Log a hold when its reason changes (not every tick)."""
+    kind = re.sub(r"[\d.]+", "#", reason) if reason else None
+    if kind != _hold.get("kind"):
+        _hold["kind"] = kind
+        if reason:
+            log.info(f"images held: {reason}")
+        _hold["reason"] = reason
 
 
 def tick_once(cameras: Iterable[str], repo_root: Path,
               log: logging.Logger, dry_run: bool = False,
-              wait: bool = False) -> list[tuple[str, str, int]]:
-    """One pass: for each camera not already busy, read its current
-    state.json; if a pending flag is set, start a worker that fires the
-    deliverables and then clears the flag.
-
-    Returns (camera, night, rc) per run: rc is None for a run started
-    in the background (wait=False); wait=True runs inline (--once).
-    """
-    fired: list[tuple[str, str, int]] = []
-    when = datetime.now(timezone.utc)
-    for camera in cameras:
-        t = _workers.get(camera)
-        if t is not None and t.is_alive():
-            continue
+              wait: bool = False, now: datetime | None = None
+              ) -> list[tuple[str, str, int | None]]:
+    """One pass over both queues. Returns (camera, night, rc) per run
+    started: rc None for a run started in the background (wait=False);
+    wait=True (--once) and dry_run run inline."""
+    now = now or _now()
+    wait = wait or dry_run
+    cams = list(cameras)
+    order = sorted(cams, key=lambda c: (c not in PRIORITY, cams.index(c)))
+    states = {}
+    for cam in order:
         try:
-            cfg = CameraConfig.load(camera)
+            cfg = CameraConfig.load(cam)
         except FileNotFoundError as e:
-            log.warning(f"[{camera}] skip: {e}")
+            log.warning(f"[{cam}] skip: {e}")
             continue
-        state = load_state(cfg.frames_root, camera, when=when)
-        if state is None:
-            continue
-        pending = state.pending_process or {}
-        jobs = []
-        for flag in PENDING_FLAGS:
-            if not pending.get(flag):
-                continue
-            # The night the flag was set in; state.night only for flags
-            # written before the flag carried its night.
-            night = pending.get(f"{flag}_night") or state.night
-            jobs.append((flag, night))
-        if not jobs:
-            continue
+        states[cam] = (cfg, load_state(cfg.frames_root, cam, when=now))
+    fired: list[tuple[str, str, int | None]] = []
 
-        def work(camera=camera, cfg=cfg, jobs=jobs):
-            for flag, night in jobs:
-                try:
-                    _service(camera, cfg, flag, night, repo_root, log,
-                             dry_run)
-                except Exception as e:  # keep the worker from dying silently
-                    log.error(f"[{camera}/{night}] {flag}: {e}")
+    # dusk: the day session's deliverable (moon tracking, a no-op for now)
+    for cam, (cfg, st) in states.items():
+        if st and (st.pending_process or {}).get(DUSK):
+            night = st.pending_process.get(f"{DUSK}_night") or st.night
+            rc = run_day_moon_tracking(cam, night, repo_root, log, dry_run=dry_run)
+            if rc == 0 and not dry_run:
+                _update_pending(state_path(cfg.frames_root, cam, when=_now()),
+                                log, clear=[DUSK], night=night)
 
-        if wait or dry_run:
-            work()
-            fired += [(camera, n, 0) for _, n in jobs]
-        else:
-            t = threading.Thread(target=work, name=f"pub-{camera}",
-                                 daemon=True)
-            _workers[camera] = t
-            t.start()
-            fired += [(camera, n, None) for _, n in jobs]
+    # brightness: as soon as the night ends, astrocam first, at most 2
+    for cam in order:
+        if cam not in states or states[cam][1] is None:
+            continue
+        cfg, st = states[cam]
+        running = [c for c, t in _bright.items() if t.is_alive()]
+        if cam in running:
+            continue
+        if len(running) >= MAX_BRIGHTNESS:
+            break
+        pend = st.pending_process or {}
+        if not pend.get(DAWN):
+            continue
+        night = pend.get(f"{DAWN}_night") or st.night
+        if not _due((cam, "brightness", night), now):
+            continue
+        res = {}
+        def job(cam=cam, cfg=cfg, night=night, res=res):
+            res["rc"] = _brightness_job(cam, cfg, night, repo_root, log, dry_run)
+        t = _spawn(f"bright-{cam}", _guarded(log, f"[{cam}/{night}] brightness", job), wait)
+        if t is not None:
+            _bright[cam] = t
+        fired.append((cam, night, res.get("rc")))
+
+    # images: one at a time, after brightness, gated
+    t = _image["thread"]
+    if t is None or not t.is_alive():
+        if wait:      # inline: the brightness above has finished; reload
+            for cam in list(states):
+                cfg = states[cam][0]
+                states[cam] = (cfg, load_state(cfg.frames_root, cam, when=_now()))
+        pick = None
+        for cam in order:
+            st = states.get(cam, (None, None))[1]
+            for night in sorted((st.pending_process or {}).get(IMAGES_KEY) or []) if st else []:
+                if _due((cam, "images", night), now):
+                    pick = (cam, night)
+                    break
+            if pick:
+                break
+        reason = _images_hold(order, states, now) if pick else None
+        if pick and reason is None:
+            g = gate_reason()
+            if g is None:
+                _hold["gate_since"] = None
+            else:
+                since = _hold.get("gate_since") or now
+                _hold["gate_since"] = since
+                if (now - since).total_seconds() < GATE_MAX_HOLD_S:
+                    reason = f"gate: {g}"
+                else:
+                    log.warning(f"images: gate still says '{g}' after "
+                                f"{(now - since).total_seconds()/3600:.1f} h; "
+                                f"starting anyway")
+                    _hold["gate_since"] = None
+        _log_hold(log, reason, now)
+        if pick and reason is None:
+            cam, night = pick
+            cfg = states[cam][0]
+            jobs = image_jobs() if not dry_run else default_jobs()
+            res = {}
+            def ijob(cam=cam, cfg=cfg, night=night, jobs=jobs, res=res):
+                res["rc"] = _images_job(cam, cfg, night, repo_root, log, dry_run, jobs)
+            _image["what"] = pick
+            _image["thread"] = _spawn(f"images-{cam}",
+                                      _guarded(log, f"[{cam}/{night}] images", ijob), wait)
+            fired.append((cam, night, res.get("rc")))
     return fired

@@ -270,6 +270,8 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
             st["status"] = "running" if alive or alive is None else "failed"
             if alive is False:
                 st["reason"] = "interrupted: no end record and the process is gone (killed, OOM, outage)"
+        elif r.get("rc") == 3 and r.get("reason") == "no frames":
+            st["status"] = "skipped"        # a --phase run: retried hourly
         elif r.get("rc"):
             st["status"] = "failed"
         elif r.get("reason") == "no frames":
@@ -315,6 +317,9 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
         for k in ("rc", "reason", "started_utc", "ended_utc"):
             if last.get(k) is not None:
                 rec[k] = last[k]
+        if rec["status"] == "ok" and last.get("mode") == "brightness":
+            # brightness phase done, chart and row published; images to come
+            rec["status"], rec["reason"] = "queued", "brightness published; images queued"
         if rec["status"] == "ok" and any(s["status"] == "failed" for s in stages[:-1]) \
                 and cam == "eclipticam-v3w" and last.get("mode") == "derot-only" \
                 and stages[0]["status"] == "failed":

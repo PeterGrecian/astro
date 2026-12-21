@@ -152,12 +152,100 @@ def anchor_candidates(t_per_s, location):
     return [p for p, a in zip(t_per_s, alts) if a <= cut], cut
 
 
+# --- pass 1: per-frame brightness -------------------------------------------
+# Split out (12-21) so publish-night-cam can run it alone first (the morning
+# chart within minutes of dawn) and the images phase can reuse its rows
+# rather than read every frame a second time.
+
+def _measure_one(job):
+    """Measure one frame. Returns (row, per_s, median, shape)."""
+    t, f, roi = job
+    with fits.open(f) as hdul:
+        d = hdul[1].data
+        hdr = hdul[1].header
+    # Brightness metric (for the band gate) may be restricted to the
+    # top of the frame so ground-level light pollution doesn't make a
+    # clear night read as cloudy. The stack itself still uses full d.
+    d_measure = d
+    if roi and roi.get("top_fraction"):
+        top = max(1, int(d.shape[0] * float(roi["top_fraction"])))
+        d_measure = d[:top]
+    exp = float(hdr.get("EXPTIME", 1.0) or 1.0)
+    gain = float(hdr.get("GAIN", 1.0) or 1.0)
+    row = brightness.measure(d_measure, t, f,
+                             exptime=hdr.get("EXPTIME"),
+                             box_temp_c=hdr.get("BOXTEMP"),
+                             box_rh_pct=hdr.get("BOXRH"),
+                             senstemp_c=hdr.get("SENSTEMP"),
+                             cover=hdr.get("COVER"))
+    mean = float(row[3])
+    per_s = mean / (exp * gain) if exp * gain > 0 else mean
+    return row, per_s, float(row[4]), d.shape
+
+
+def _collect(frames, results):
+    rows, per_s_by_path, saturated, t_per_s, shape_by_path = [], {}, set(), [], {}
+    for i, ((t, f), (row, per_s, median, shape)) in enumerate(zip(frames, results)):
+        rows.append(row)
+        per_s_by_path[f] = per_s
+        t_per_s.append((t, per_s))
+        shape_by_path[f] = shape
+        if median >= SATURATED_MEDIAN:
+            saturated.add(f)
+        if i % 200 == 0:
+            print(f"  measure {i}/{len(frames)}", flush=True)
+    return rows, per_s_by_path, saturated, t_per_s, shape_by_path
+
+
+def measure_frames(frames, brightness_roi=None, workers=1):
+    """Pass 1 over every frame, in `workers` processes (order kept)."""
+    jobs = [(t, f, brightness_roi) for (t, f) in frames]
+    if workers <= 1:
+        return _collect(frames, map(_measure_one, jobs))
+    import multiprocessing as mp
+    with mp.get_context("fork").Pool(workers) as pool:
+        return _collect(frames, pool.imap(_measure_one, jobs, chunksize=16))
+
+
+def rows_from_csv(frames, csv_path):
+    """Pass-1 results rebuilt from a brightness-only run's CSV, or None when
+    it does not cover exactly these frames (then the caller re-measures).
+    Frame shape and GAIN come from the headers, which is cheap: a compressed
+    HDU's header is read without decompressing the image."""
+    import csv as _csv
+    try:
+        with open(csv_path, newline="") as fh:
+            rd = _csv.reader(fh)
+            header = next(rd)
+            by_name = {r[2]: r for r in rd if len(r) >= 9}
+    except (OSError, StopIteration, IndexError):
+        return None
+    if header[:3] != ["epoch_ms", "iso_utc", "filename"] or \
+            len(by_name) != len(frames) or \
+            any(str(f) not in by_name for _, f in frames):
+        return None
+    results = []
+    for t, f in frames:
+        r = list(by_name[str(f)])
+        r[0], r[6], r[7] = int(r[0]), int(r[6]), int(r[7])
+        with fits.open(f) as hdul:
+            hdr = hdul[1].header
+            shape = (int(hdr["NAXIS2"]), int(hdr["NAXIS1"]))
+        exp = float(hdr.get("EXPTIME", 1.0) or 1.0)
+        gain = float(hdr.get("GAIN", 1.0) or 1.0)
+        mean = float(r[3])
+        per_s = mean / (exp * gain) if exp * gain > 0 else mean
+        results.append((r, per_s, float(r[4]), shape))
+    return _collect(frames, results)
+
+
 def stack_and_measure(frames, anchor_window_s=ANCHOR_WINDOW_S,
                       band_tol=BAND_TOL, pedestal=None,
                       sky_clear_max_stops=SKY_CLEAR_MAX_STOPS,
                       brightness_roi=None, bayer_pattern=None,
                       sky_clear_ref_exptime=None, black_level=None,
-                      location=None):
+                      location=None, measured=None, measure_only=False,
+                      workers=1):
     """Two passes over (t, path):
       pass 1 — measure brightness on the RAW Bayer frame, compute
         per_s = mean / (EXPTIME * GAIN), tag saturated frames
@@ -194,43 +282,11 @@ def stack_and_measure(frames, anchor_window_s=ANCHOR_WINDOW_S,
     # pass 1; a frame of any other shape is left out of the stack (hq16's
     # first-light frames 2026-10-13 were 4064 wide with row padding, the
     # rest 4056, and the first frame set the shape and broke np.maximum).
-    shape_by_path = {}
-
-    # Pass 1: measure every frame; build (t, per_s) for the anchor.
-    rows = []
-    per_s_by_path = {}
-    saturated = set()
-    t_per_s = []
-    for i, (t, f) in enumerate(frames):
-        with fits.open(f) as hdul:
-            d = hdul[1].data
-            hdr = hdul[1].header
-        shape_by_path[f] = d.shape
-        # Brightness metric (for the band gate) may be restricted to the
-        # top of the frame so ground-level light pollution doesn't make a
-        # clear night read as cloudy. The stack itself still uses full d.
-        d_measure = d
-        if brightness_roi and brightness_roi.get("top_fraction"):
-            top = max(1, int(d.shape[0] * float(brightness_roi["top_fraction"])))
-            d_measure = d[:top]
-        exp = float(hdr.get("EXPTIME", 1.0) or 1.0)
-        gain = float(hdr.get("GAIN", 1.0) or 1.0)
-        row = brightness.measure(d_measure, t, f,
-                                 exptime=hdr.get("EXPTIME"),
-                                 box_temp_c=hdr.get("BOXTEMP"),
-                                 box_rh_pct=hdr.get("BOXRH"),
-                                 senstemp_c=hdr.get("SENSTEMP"),
-                                 cover=hdr.get("COVER"))
-        rows.append(row)
-        mean = float(row[3])
-        median = float(row[4])
-        per_s = mean / (exp * gain) if exp * gain > 0 else mean
-        per_s_by_path[f] = per_s
-        t_per_s.append((t, per_s))
-        if median >= SATURATED_MEDIAN:
-            saturated.add(f)
-        if i % 200 == 0:
-            print(f"  measure {i}/{len(frames)}", flush=True)
+    # Pass 1: measure every frame (or take the rows a brightness-only run
+    # already measured); build (t, per_s) for the anchor.
+    if measured is None:
+        measured = measure_frames(frames, brightness_roi, workers)
+    rows, per_s_by_path, saturated, t_per_s, shape_by_path = measured
 
     candidates, sun_cut = anchor_candidates(t_per_s, location)
     from collections import Counter
@@ -314,6 +370,11 @@ def stack_and_measure(frames, anchor_window_s=ANCHOR_WINDOW_S,
         print(f"  anchor: per_s={anchor_per_s:.1f} over "
               f"{a_start.isoformat()} .. {a_end.isoformat()}  "
               f"band [{lo:.1f}, {hi:.1f}]  stops={anchor_stops:.2f}  verdict={verdict}")
+
+    if measure_only:
+        # Brightness phase: the rows and the verdict are the deliverable;
+        # the stack is the images phase's job (publish-night-cam --phase).
+        return None, None, None, rows, set(), anchor_info, None
 
     # 2x2 sum of uint16 raws needs 18 bits — uint32 is the right type
     # for max/min; otherwise np.maximum(out=uint16, ...) silently
@@ -448,6 +509,51 @@ def render_max_only(cfg, night, args) -> int:
     return 0
 
 
+# nightly-cam exit code for "no frames for that night": publish-night-cam
+# turns it into its own "no frames" outcome, which the dispatcher does not
+# count as done (12-21).
+NO_FRAMES_RC = 3
+
+
+def write_brightness_only(cfg, night, rows, anchor_info, out_dir, stem, secs):
+    """The brightness phase's deliverables: CSV, chart, and summary.json.
+
+    summary.json is MERGED into an existing one: re-running the brightness
+    phase on a night whose images are done must not throw away n_stacked,
+    badpix, derot or the image outputs. The images phase rewrites it whole."""
+    import json as _json
+    csv_p = out_dir / f"{stem}brightness.csv"
+    png_p = out_dir / f"{stem}brightness.png"
+    brightness.write_csv(rows, csv_p)
+    brightness.plot_night(rows, night, cfg.name, png_p,
+                          pedestal=brightness.chart_zero(cfg)[0],
+                          zero_label=brightness.chart_zero(cfg)[1],
+                          cfg=cfg)
+    if getattr(cfg, "privacy", None):
+        privacy_mod.mark_ok(png_p)   # a plot: no camera pixels
+    s = summary_mod.build(cfg.name, night, rows, badpix=None, derot=None,
+                          outputs={"brightness_png": png_p.name,
+                                   "brightness_csv": csv_p.name})
+    s.update({"anchor": anchor_info,
+              "dark_median_stops": brightness.dark_median_stops(cfg, csv_p),
+              "verdict": (anchor_info or {}).get("verdict", "no-data")})
+    sp = out_dir / f"{stem}summary.json"
+    old = {}
+    try:
+        old = _json.loads(sp.read_text())
+    except (OSError, ValueError):
+        pass
+    if old.get("n_stacked") is not None:
+        outputs = {**(old.get("outputs") or {}), **s.pop("outputs", {})}
+        s = {**old, **s, "outputs": outputs}
+    else:
+        s["images"] = "pending"
+    summary_mod.write(s, sp)
+    print(f"brightness only ({s['verdict']}): {len(rows)} frames in "
+          f"{secs:.0f}s; wrote {csv_p.name}, {png_p.name}, {sp.name}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--camera", required=True)
@@ -499,6 +605,19 @@ def main() -> int:
                          "which is what makes a colour change affordable "
                          "across the whole archive. Nights stacked before "
                          "max-rgb.fits.fz existed have to be re-run in full.")
+    ap.add_argument("--brightness-only", action="store_true",
+                    help="pass 1 only: brightness.csv/.png and summary.json "
+                         "(anchor, verdict, dark stats). No stack. The "
+                         "brightness phase of publish-night-cam.")
+    ap.add_argument("--reuse-brightness", action="store_true",
+                    help="take pass 1 from the night's brightness.csv (a "
+                         "--brightness-only run) instead of re-reading every "
+                         "frame; re-measures if it does not match the frames.")
+    ap.add_argument("--measure-jobs", type=int, default=1, metavar="N",
+                    help="processes for the brightness pass (default 1)")
+    ap.add_argument("--out-dir", default=None,
+                    help="write outputs here instead of the night dir "
+                         "(testing)")
     ap.add_argument("--no-derot", action="store_true")
     ap.add_argument("--publish", action="store_true",
                     help="upload web assets to S3 after generation")
@@ -516,7 +635,7 @@ def main() -> int:
     frames = list_night_frames(cfg, night)
     if not frames:
         print("no frames found for that night", file=sys.stderr)
-        return 1
+        return NO_FRAMES_RC
 
     if args.window_start or args.window_end:
         # Build absolute UTC bounds from the night-of date + the HH:MM.
@@ -550,7 +669,7 @@ def main() -> int:
           f"last={frames[-1][0].isoformat()}")
 
     # Whole-night derivations live at the night root.
-    out_dir = night_output_dir(cfg, night)
+    out_dir = Path(args.out_dir) if args.out_dir else night_output_dir(cfg, night)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = ""
 
@@ -561,12 +680,20 @@ def main() -> int:
         bayer_pat = "RGGB"
 
     t0 = time.monotonic()
+    measured = None
+    if args.reuse_brightness and not args.brightness_only:
+        measured = rows_from_csv(frames, out_dir / f"{stem}brightness.csv")
+        print("brightness pass: reused brightness.csv" if measured else
+              "brightness pass: brightness.csv does not match the frames; "
+              "re-measuring", flush=True)
     # Explicit window means the user has chosen the frames; skip the
     # anchor-band gate so everything in the window enters the stack.
     explicit_window = bool(args.window_start or args.window_end)
     max_img, min_img, sum_img, rows, stacked, anchor_info, max_rgb = \
         stack_and_measure(
             frames,
+            measured=measured, measure_only=args.brightness_only,
+            workers=max(1, args.measure_jobs),
             band_tol=float("inf") if explicit_window else BAND_TOL,
             pedestal=cfg.get("pedestal"),
             sky_clear_max_stops=cfg.get("sky_clear_max_stops")
@@ -582,6 +709,9 @@ def main() -> int:
     if anchor_info and anchor_info.get("stops") is not None:
         anchor_info["dark_stops"] = brightness.dark_stops(
             anchor_info["stops"], cfg.get("pedestal"), cfg)
+    if args.brightness_only:
+        return write_brightness_only(cfg, night, rows, anchor_info, out_dir,
+                                     stem, time.monotonic() - t0)
     if not stacked:
         # Cloudy / no-usable-sky night: clear out any stale stack
         # outputs (max.jpg, derot.jpg, badpixel, sum/min/max .fits.fz)

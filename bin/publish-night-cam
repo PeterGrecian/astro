@@ -15,6 +15,16 @@ set -euo pipefail
 
 CAMERA=""; NIGHT=""
 NO_SWEEP=0; NO_PUBLISH=0; WEB_ONLY=0
+# --phase brightness|images|all (12-21, the morning critical path). The
+# dispatcher runs `brightness` the moment a camera's night ends: the per-frame
+# brightness pass alone (parallel), then publish summary.json + brightness.png,
+# the combined charts and the calendar row: the morning chart and sitrep line
+# in ~10 min. `images` runs later, one at a time and niced: everything else,
+# reusing the brightness pass's rows. `all` (default) is both, as before.
+# With a phase given, "no frames" exits NO_FRAMES_RC (3), not 0, so the
+# dispatcher does not count a missing night as done.
+PHASE=all
+NO_FRAMES_RC=3
 WINDOW_MIN=10; STEP_MIN=1; FPS=60
 # Sweeps are re-rendered with --force by default (a live nightly run wants a
 # fresh render). For BACKFILL, where valid sweep frames already exist on
@@ -62,6 +72,7 @@ while [[ $# -gt 0 ]]; do
         --window-min)    WINDOW_MIN="$2";    shift 2;;
         --step-min)      STEP_MIN="$2";      shift 2;;
         --jobs)          JOBS="$2";          shift 2;;
+        --phase)         PHASE="$2";         shift 2;;
         --auto-start-stops) AUTO_START_STOPS="$2"; shift 2;;
         --auto-end-stops)   AUTO_END_STOPS="$2";   shift 2;;
         -h|--help)       sed -n '1,/^set -euo/p' "$0" | head -n -1; exit 0;;
@@ -72,6 +83,7 @@ done
 for arg in CAMERA NIGHT; do
     [[ -n "${!arg}" ]] || { echo "--${arg,,} required" >&2; exit 2; }
 done
+case "$PHASE" in all|brightness|images) ;; *) echo "--phase: all|brightness|images" >&2; exit 2;; esac
 
 # Thread cap — set AFTER JOBS is final (default or --jobs), because threads
 # and jobs MULTIPLY: numpy/OpenCV (BLAS/OpenMP) spawn one thread per core
@@ -121,6 +133,7 @@ RUN_MODE=full
 [[ "${SKIP_NIGHTLY:-0}" -eq 1 ]] && RUN_MODE=skip-nightly
 [[ "${DEROT_ONLY:-0}" -eq 1 ]] && RUN_MODE=derot-only
 [[ "$WEB_ONLY" -eq 1 ]] && RUN_MODE=web-only
+[[ "$PHASE" != all ]] && RUN_MODE="$PHASE"
 RUN_REASON=""
 _ledger () {  # $1 = start|end, $2 = extra JSON members (leading comma)
     printf '{"event":"%s","run":"%s","job":"publish-night-cam","camera":"%s","night":"%s","host":"%s","pid":%d,"mode":"%s","utc":"%s"%s}\n' \
@@ -159,10 +172,24 @@ if [[ -n "$_notsky" ]]; then
     exit 0
 fi
 if [[ "$WEB_ONLY" -eq 0 && "${SKIP_NIGHTLY:-0}" -ne 1 ]]; then
-    echo "--- nightly-cam"
-    if ! "$PY" "$HERE/nightly-cam" --camera "$CAMERA" --night "$NIGHT" --no-derot; then
-        echo "nightly-cam produced nothing for ${CAMERA} $NIGHT; skipping sweep + publish"
+    # Brightness-pass processes: one frame each in RAM, so bounded like JOBS
+    # (1 on the 1 GB Pi). MEASURE_JOBS overrides.
+    MEASURE_JOBS="${MEASURE_JOBS:-$(( JOBS < 4 ? JOBS : 4 ))}"
+    nc_args=(--measure-jobs "$MEASURE_JOBS")
+    [[ "$PHASE" == brightness ]] && nc_args+=(--brightness-only)
+    [[ "$PHASE" == images ]] && nc_args+=(--reuse-brightness)
+    echo "--- nightly-cam (${PHASE}, measure-jobs ${MEASURE_JOBS})"
+    nc_rc=0
+    "$PY" "$HERE/nightly-cam" --camera "$CAMERA" --night "$NIGHT" --no-derot "${nc_args[@]}" || nc_rc=$?
+    if [[ "$nc_rc" -ne 0 ]]; then
+        echo "nightly-cam produced nothing for ${CAMERA} $NIGHT (rc=$nc_rc); skipping sweep + publish"
         RUN_REASON="no frames"
+        if [[ "$PHASE" != all ]]; then
+            # 3 = no frames; anything else is a real failure.
+            [[ "$nc_rc" -eq "$NO_FRAMES_RC" ]] && exit "$NO_FRAMES_RC"
+            RUN_REASON="nightly-cam failed rc=$nc_rc"
+            exit 1
+        fi
         exit 0
     fi
 else
@@ -180,6 +207,31 @@ print(night_output_dir(cfg, "$NIGHT"))
 PYEOF
 )
 brightness_csv="${night_dir}/brightness.csv"
+
+# --- brightness phase: publish the chart, the combined charts and the
+# calendar row now, and stop. The images phase republishes all of it later.
+if [[ "$PHASE" == brightness ]]; then
+    if [[ "$NO_PUBLISH" -eq 0 ]]; then
+        echo "--- publish brightness (summary.json, brightness.png)"
+        "$PY" - <<PYEOF
+import sys; sys.path.insert(0, "$REPO")
+from pathlib import Path
+from astro.config import CameraConfig
+from astro.present.publish import publish_night
+nd = Path("$night_dir")
+publish_night(CameraConfig.load("$CAMERA"), "$NIGHT",
+              [nd / n for n in ("summary.json", "brightness.png") if (nd / n).exists()])
+PYEOF
+        echo "--- combined brightness (multi-night)"
+        "$PY" "$HERE/combined-brightness" --camera "$CAMERA" --publish || true
+        "$PY" "$HERE/combined-brightness" --camera "$CAMERA" --weeks-holding "$NIGHT" --publish || true
+        PUBLIC_CAMERA="${CAMERA%-v3w}"; PUBLIC_CAMERA="${PUBLIC_CAMERA%-v1}"
+        echo "--- calendar index (public camera: ${PUBLIC_CAMERA})"
+        "$PY" "$HERE/build-calendar-index" --camera "$PUBLIC_CAMERA" --publish || true
+    fi
+    echo "=== brightness phase done ==="
+    exit 0
+fi
 
 # --- sweep span: astronomical dark to dawn (sun below -18 deg), UTC HH:MM.
 # It was a fixed 22:00-04:00 UTC, set for short summer nights; by October
