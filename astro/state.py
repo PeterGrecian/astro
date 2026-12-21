@@ -204,10 +204,17 @@ def decide(camera: str, host: str, cfg_state: dict | None,
     # Morning can arrive via dawn or (if the band was mislabelled) dusk, so
     # accept any not-from-day path into day as a completed dawn window.
     if previous and previous.mode != mode:
+        # Each flag also records the night it belongs to (night_of at the
+        # moment it is set). The flag is carried into the next night's
+        # state.json at noon, and a dispatcher busy past noon must still
+        # process the night that ended, not the one just begun (12-19 and
+        # 12-20 astrocam were lost that way).
         if mode == "night":
-            pending = {**pending, "dusk_window_complete": True}
+            pending = {**pending, "dusk_window_complete": True,
+                       "dusk_window_complete_night": night}
         elif mode == "day" and previous.mode in ("night", "dawn", "dusk"):
-            pending = {**pending, "dawn_window_complete": True}
+            pending = {**pending, "dawn_window_complete": True,
+                       "dawn_window_complete_night": night}
 
     return State(
         camera=camera,

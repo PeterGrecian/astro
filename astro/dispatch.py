@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import subprocess
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -38,8 +39,10 @@ def _publish_cmd(repo_root: Path, camera: str, night: str) -> list[str]:
             "--camera", camera, "--night", night]
 
 
-def _reset_pending(state_path_: Path, flag: str, log: logging.Logger) -> None:
-    """Set pending_process[flag] = False after handling it."""
+def _reset_pending(state_path_: Path, flag: str, log: logging.Logger,
+                   night: str | None = None) -> None:
+    """Set pending_process[flag] = False after handling it, unless the flag
+    now belongs to a newer night (set again while the run went on)."""
     try:
         data = json.loads(state_path_.read_text())
     except (OSError, json.JSONDecodeError) as e:
@@ -47,6 +50,10 @@ def _reset_pending(state_path_: Path, flag: str, log: logging.Logger) -> None:
         return
     pending = dict(data.get("pending_process") or {})
     if not pending.get(flag):
+        return
+    if night and pending.get(f"{flag}_night", night) != night:
+        log.info(f"reset: {flag} is now for {pending[f'{flag}_night']}, "
+                 f"not {night}: left set")
         return
     pending[flag] = False
     data["pending_process"] = pending
@@ -83,7 +90,8 @@ def run_for_camera(camera: str, night: str, repo_root: Path,
     if dry_run:
         log.info(f"[{camera}/{night}] dry-run: would invoke")
         return 0
-    _sync_repo(repo_root, log)
+    with _sync_lock:
+        _sync_repo(repo_root, log)
     try:
         result = subprocess.run(cmd, check=False)
     except OSError as e:
@@ -119,16 +127,46 @@ def run_day_moon_tracking(camera: str, night: str, repo_root: Path,
     return 0
 
 
-def tick_once(cameras: Iterable[str], repo_root: Path,
-              log: logging.Logger, dry_run: bool = False) -> list[tuple[str, str, int]]:
-    """One pass: for each camera, read its current state.json; if a
-    pending flag is set, fire the deliverables and clear the flag.
+# One worker thread per camera, so a long xoverpi stack no longer holds
+# astrocam's brightness chart back till past noon (12-20: xoverpi ran
+# 07:10-12:48 and astrocam waited behind it).
+_workers: dict[str, threading.Thread] = {}
+_sync_lock = threading.Lock()
 
-    Returns a list of (camera, night, rc) for every run attempted.
+
+def _service(camera: str, cfg, flag: str, night: str, repo_root: Path,
+             log: logging.Logger, dry_run: bool) -> int:
+    if flag == "dawn_window_complete":
+        rc = run_for_camera(camera, night, repo_root, log, dry_run=dry_run)
+    else:  # dusk_window_complete
+        rc = run_day_moon_tracking(camera, night, repo_root, log,
+                                   dry_run=dry_run)
+    if rc == 0 and not dry_run:
+        # Reset in the file that is current NOW: past noon stage 1 has
+        # carried the flag into the next night's state.json.
+        sp = state_path(cfg.frames_root, camera,
+                        when=datetime.now(timezone.utc))
+        _reset_pending(sp, flag, log, night=night)
+    log.info(f"fired: camera={camera} night={night} flag={flag} rc={rc}")
+    return rc
+
+
+def tick_once(cameras: Iterable[str], repo_root: Path,
+              log: logging.Logger, dry_run: bool = False,
+              wait: bool = False) -> list[tuple[str, str, int]]:
+    """One pass: for each camera not already busy, read its current
+    state.json; if a pending flag is set, start a worker that fires the
+    deliverables and then clears the flag.
+
+    Returns (camera, night, rc) per run: rc is None for a run started
+    in the background (wait=False); wait=True runs inline (--once).
     """
     fired: list[tuple[str, str, int]] = []
     when = datetime.now(timezone.utc)
     for camera in cameras:
+        t = _workers.get(camera)
+        if t is not None and t.is_alive():
+            continue
         try:
             cfg = CameraConfig.load(camera)
         except FileNotFoundError as e:
@@ -136,30 +174,34 @@ def tick_once(cameras: Iterable[str], repo_root: Path,
             continue
         state = load_state(cfg.frames_root, camera, when=when)
         if state is None:
-            # Cold start: no state.json for tonight yet. Nothing to do.
             continue
         pending = state.pending_process or {}
+        jobs = []
         for flag in PENDING_FLAGS:
             if not pending.get(flag):
                 continue
-            # The just-completed window belongs to state.night (the
-            # night-of when stage 1 last wrote) by noon-rollover.
-            night = state.night
-            # Route by which window ended:
-            #   dawn (night ended)  -> NIGHT deliverables (stacks/sweeps)
-            #   dusk (day ended)    -> DAY-frame moon tracking
-            # Previously BOTH called publish-night-cam, so the dusk fire
-            # ran the night pipeline against a night that had barely
-            # started (no data) — wasteful, and on the 1GB Pi it collided
-            # with night-capture startup. Split them.
-            if flag == "dawn_window_complete":
-                rc = run_for_camera(camera, night, repo_root, log,
-                                    dry_run=dry_run)
-            else:  # dusk_window_complete
-                rc = run_day_moon_tracking(camera, night, repo_root, log,
-                                           dry_run=dry_run)
-            if rc == 0 and not dry_run:
-                sp = state_path(cfg.frames_root, camera, when=when)
-                _reset_pending(sp, flag, log)
-            fired.append((camera, night, rc))
+            # The night the flag was set in; state.night only for flags
+            # written before the flag carried its night.
+            night = pending.get(f"{flag}_night") or state.night
+            jobs.append((flag, night))
+        if not jobs:
+            continue
+
+        def work(camera=camera, cfg=cfg, jobs=jobs):
+            for flag, night in jobs:
+                try:
+                    _service(camera, cfg, flag, night, repo_root, log,
+                             dry_run)
+                except Exception as e:  # keep the worker from dying silently
+                    log.error(f"[{camera}/{night}] {flag}: {e}")
+
+        if wait or dry_run:
+            work()
+            fired += [(camera, n, 0) for _, n in jobs]
+        else:
+            t = threading.Thread(target=work, name=f"pub-{camera}",
+                                 daemon=True)
+            _workers[camera] = t
+            t.start()
+            fired += [(camera, n, None) for _, n in jobs]
     return fired

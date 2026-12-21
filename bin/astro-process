@@ -77,9 +77,11 @@ def main() -> int:
 
     while not stop:
         try:
-            fired = tick_once(args.camera, REPO, log, dry_run=args.dry_run)
+            fired = tick_once(args.camera, REPO, log, dry_run=args.dry_run,
+                              wait=args.once)
             for camera, night, rc in fired:
-                log.info(f"fired: camera={camera} night={night} rc={rc}")
+                if rc is None:
+                    log.info(f"started: camera={camera} night={night}")
         except Exception as e:
             log.error(f"tick: {e}")
         if args.once:
