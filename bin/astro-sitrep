@@ -158,9 +158,15 @@ def running_jobs(p: dict, t: datetime) -> tuple[list[dict], set[int]]:
         if len(f) < 4:
             continue
         pid, ppid, et, args = int(f[0]), int(f[1]), int(f[2]), f[3]
-        m = re.search(JOB_RE, args)
+        argv = args.split()
+        # The job must be the program itself (argv[0], or argv[1] after an
+        # interpreter), not a word inside a wrapper's command line: a
+        # `bash -c "for n in ...; bin/publish-night-cam --night $n"` loop
+        # was listed as a job for night '$n;' (12-21) and broke the hub.
+        m = next((m for a in argv[:2] if (m := re.search(JOB_RE + r"$", a))),
+                 None)
         if m:
-            procs[pid] = (ppid, et, m.group(1), args.split())
+            procs[pid] = (ppid, et, m.group(1), argv)
     out, pids = [], set(procs)
     for pid, (ppid, et, name, argv) in procs.items():
         if name not in TOP_JOBS:
@@ -178,7 +184,7 @@ def running_jobs(p: dict, t: datetime) -> tuple[list[dict], set[int]]:
         cam, night = arg_of(argv, "--camera"), arg_of(argv, "--night")
         if cam:
             j["camera"] = cam
-        if night:
+        if night and re.fullmatch(r"\d{4}-\d{2}-\d{2}", night):
             j["night"] = night
         if steps:
             j["step"] = min(steps)[1]       # the most recently started child
