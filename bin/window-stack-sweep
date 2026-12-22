@@ -25,6 +25,7 @@ Already-rendered frames are skipped unless --force is given.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import subprocess
 import sys
@@ -203,6 +204,165 @@ def render_one(args):
         return idx, f"FAIL exec: {e}"
 
 
+# --- minute-max sweep (2026-12-22, Peter's go via towhom) -------------------
+# The legacy path (render_one) starts one bin/window-stack process per window,
+# and each re-lists the whole night (reading every frame header) and decodes
+# every frame in its window: with a 10-min window at a 1-min step, every frame
+# is decoded 10 times. xoverpi 12-19: 4 h 35 of a 5 h 38 run.
+#
+# Here the night is listed ONCE, and each frame is decoded ONCE into a
+# per-bucket max (bucket = gcd(window, step), 1 min by default). A window is
+# the max of its buckets, so the result is pixel-identical (max is
+# associative; window and bucket edges coincide because windows start on
+# sweep-start + n*step). POC xoverpi 12-20 01:00-02:00: 51/51 windows
+# pixel-identical, JPEGs byte-identical, 130 s vs 729 s. The windows are cut
+# into contiguous segments, one per worker; a worker keeps only the buckets
+# its current window still needs (window/bucket of them, stored uint16 when
+# they fit), so memory is ~11 binned frames per worker.
+# --legacy keeps the old per-window processes for A/B checks.
+
+_WS = None
+
+
+def _ws():
+    global _WS
+    if _WS is None:
+        from importlib.machinery import SourceFileLoader
+        _WS = SourceFileLoader("window_stack_mod",
+                               str(REPO / "bin" / "window-stack")).load_module()
+    return _WS
+
+
+def _bin(path, rgb_pattern):
+    from astropy.io import fits
+    from astro.process import bayer
+    with fits.open(path) as h:
+        d = h[1].data
+    b = bayer.bin2x2_rgb(d, rgb_pattern) if rgb_pattern else bayer.bin2x2(d)
+    return b
+
+
+def render_segment(seg):
+    """Worker: render a contiguous run of windows from per-bucket maxes.
+    seg = (camera, rgb, sweep_start, bucket_s, windows, frames) with
+    windows = [(idx, w_start, w_end, out_path, label)] in time order and
+    frames = [(t, path)] covering them. Returns [(idx, status)]."""
+    import numpy as np
+    from astro.process import bayer
+    from astro.present import privacy as privacy_mod
+    from astro.present.render import render_asinh_jpeg, render_asinh_jpeg_rgb
+    camera, rgb, sweep_start, bucket_s, windows, frames = seg
+    cfg = CameraConfig.load(camera)
+    pattern = bayer.pattern(cfg.get("bayer") or "") if rgb else None
+    spec = privacy_mod.entry_for(cfg)
+    rotate_180 = bool(cfg.get("rotate_180"))
+    key = lambda t: int((t - sweep_start).total_seconds() // bucket_s)
+    by_key = {}
+    for t, f in frames:
+        by_key.setdefault(key(t), []).append(f)
+    cache = {}
+    out = []
+    for idx, w_start, w_end, out_path, label in windows:
+        k0, k1 = key(w_start), key(w_end)
+        for k in [k for k in cache if k < k0]:
+            del cache[k]
+        acc = None
+        try:
+            for k in range(k0, k1):
+                if k not in by_key:
+                    continue
+                if k not in cache:
+                    m = None
+                    for f in by_key[k]:
+                        b = _bin(f, pattern)
+                        if m is None:
+                            m = b.astype(np.uint32)
+                        else:
+                            np.maximum(m, b, out=m)
+                    cache[k] = m.astype(np.uint16) if m.max() <= 65535 else m
+                if acc is None:
+                    acc = cache[k].astype(np.uint32)
+                else:
+                    np.maximum(acc, cache[k], out=acc)
+            if acc is None:
+                out.append((idx, "FAIL rc=1: no frames in window"))
+                continue
+            img = privacy_mod.crop_for_publication(acc, spec)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            if rgb:
+                render_asinh_jpeg_rgb(img, out_path, rotate_180=rotate_180)
+            else:
+                render_asinh_jpeg(img, out_path, rotate_180=rotate_180)
+            if label:
+                _ws()._burn_label(out_path, label)
+            if cfg.get("privacy_file"):
+                privacy_mod.mark_ok(out_path)
+            out.append((idx, "ok"))
+        except Exception as e:  # one bad window must not sink the segment
+            out.append((idx, f"FAIL {type(e).__name__}: {str(e)[-200:]}"))
+    return out
+
+
+def _mem_available_bytes():
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def run_minute_max(args, start, end, window, step, jobs_spec):
+    """jobs_spec: [(idx, w_start, w_end, out_path, label)] for every window.
+    Returns (n_ok, n_skip, n_fail, failed)."""
+    from astropy.io import fits
+    from astro.frames import list_night_frames
+    todo = [j for j in jobs_spec
+            if args.force or not (j[3].exists() and j[3].stat().st_size > 0)]
+    n_skip = len(jobs_spec) - len(todo)
+    if not todo:
+        return 0, n_skip, 0, []
+    cfg = CameraConfig.load(args.camera)
+    frames = [(t, f) for t, f in list_night_frames(cfg, args.night)
+              if todo[0][1] <= t < todo[-1][2]]
+    bucket_s = math.gcd(args.window_min, args.step_min) * 60
+    # workers: as asked, but no more than memory allows (~window/bucket + 2
+    # binned frames resident per worker, plus decode headroom)
+    workers = max(1, args.jobs)
+    if frames:
+        with fits.open(frames[0][1]) as h:
+            rh, rw = h[1].data.shape
+        planes = 3 if args.rgb else 1
+        per = (rh // 2) * (rw // 2) * planes * (2 * (args.window_min * 60 // bucket_s) + 8) \
+            + rh * rw * 2
+        avail = _mem_available_bytes()
+        if avail:
+            workers = max(1, min(workers, int(avail * 0.6 // per)))
+    workers = min(workers, len(todo))
+    size = math.ceil(len(todo) / workers)
+    segs = []
+    for i in range(0, len(todo), size):
+        ws_ = todo[i:i + size]
+        lo, hi = ws_[0][1], ws_[-1][2]
+        segs.append((args.camera, args.rgb, start, bucket_s, ws_,
+                     [(t, f) for t, f in frames if lo <= t < hi]))
+    print(f"minute-max: {len(frames)} frames, {len(todo)} windows, "
+          f"bucket {bucket_s // 60} min, {len(segs)} worker(s)", flush=True)
+    n_ok = n_fail = 0
+    failed = []
+    with ProcessPoolExecutor(max_workers=len(segs)) as pool:
+        for res in pool.map(render_segment, segs):
+            for idx, status in res:
+                if status == "ok":
+                    n_ok += 1
+                else:
+                    n_fail += 1
+                    failed.append((idx, status))
+    return n_ok, n_skip, n_fail, failed
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__.split("\n", 1)[0],
@@ -229,6 +389,10 @@ def main() -> int:
     ap.add_argument("--auto-start-stops", type=float, default=None)
     ap.add_argument("--auto-end-stops", type=float, default=None)
     ap.add_argument("--label-tz", default="Europe/London")
+    ap.add_argument("--legacy", action="store_true",
+                    help="old path: one bin/window-stack process per window "
+                         "(re-lists the night and re-decodes every frame per "
+                         "window). For A/B checks against the minute-max path.")
     args = ap.parse_args()
 
     out_dir = args.out_dir
@@ -292,15 +456,24 @@ def main() -> int:
     t0 = datetime.now(timezone.utc)
     n_ok = n_skip = n_fail = 0
     failed = []
-    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        for idx, status in pool.map(render_one, jobs):
-            if status == "ok":
-                n_ok += 1
-            elif status == "skip":
-                n_skip += 1
-            else:
-                n_fail += 1
-                failed.append((idx, status))
+    if args.legacy:
+        with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+            for idx, status in pool.map(render_one, jobs):
+                if status == "ok":
+                    n_ok += 1
+                elif status == "skip":
+                    n_skip += 1
+                else:
+                    n_fail += 1
+                    failed.append((idx, status))
+    else:
+        spec = []
+        t = start
+        for j in jobs:
+            spec.append((j[0], t, t + window, j[6], j[5]))
+            t += step
+        n_ok, n_skip, n_fail, failed = run_minute_max(
+            args, start, end, window, step, spec)
     dt = (datetime.now(timezone.utc) - t0).total_seconds()
     print(f"rendered {n_ok} new, {n_skip} skipped, {n_fail} failed in {dt:.1f}s")
     for idx, status in failed[:5]:
