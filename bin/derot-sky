@@ -290,13 +290,16 @@ def _align_one(args):
     centre) between the camera model's predicted catalogue stars and the stars
     actually in the frame. Absorbs focus breathing (the LENSPOS sawtooth),
     slow thermal drift of scale and pointing, and timing error in one fit."""
-    path, cam_path, glow_path = args
+    path, cam_path, glow_path, roi = args if len(args) == 4 else (*args, None)
     cm, gm = CameraModel(cam_path), GlowModel(glow_path)
     ms = int(os.path.basename(path).split(".")[0])
     dt = mid(datetime.fromtimestamp(ms / 1000, timezone.utc))
     img = gm.subtract(load_binned(path))
     H, W = img.shape
-    px, py = cm.project(star_enu(cm.p["stars_radec_j2000"], dt))
+    # --roi-stars: a local catalogue (e.g. stars picked from a first-pass stack around a target) and a
+    # translation-only fit. The whole-plate similarity smears stars ALONG THEIR TRACK near the frame edge
+    # (M31 in astrocam epoch 3, 35 deg off axis: stack elongation 1.19 raw -> 1.28; astro-science 12-21).
+    px, py = cm.project(star_enu(json.load(open(roi)) if roi else cm.p["stars_radec_j2000"], dt))
     noise = 1.4826 * np.median(np.abs(img[::4, ::4] - np.median(img[::4, ::4])))
     gy, gx = np.mgrid[-3:4, -3:4]
     P, M = [], []
@@ -308,10 +311,19 @@ def _align_one(args):
         j = np.unravel_index(np.argmax(c), c.shape)
         cy, cx = yi - 3 + j[0], xi - 3 + j[1]
         st = img[cy - 3:cy + 4, cx - 3:cx + 4].clip(0)
-        if st.shape != (7, 7) or st.max() < 15 * noise:
+        if st.shape != (7, 7) or st.max() < (8 if roi else 15) * noise:   # a local catalogue is short: go fainter
             continue
         P.append((x, y)); M.append((cx + (st * gx).sum() / st.sum(), cy + (st * gy).sum() / st.sum()))
     P, M = np.array(P), np.array(M)
+    if roi:
+        if len(P) < 8:
+            return [ms, np.nan, np.nan, np.nan, np.nan, len(P), np.nan, np.nan]
+        d = M - P; raw = float(np.median(np.hypot(*d.T))); keep = np.ones(len(P), bool)
+        for _ in range(3):
+            t = np.median(d[keep], 0); rr = np.hypot(*(d - t).T)
+            keep = rr < max(3 * 1.48 * np.median(rr[keep]), 0.5)
+        t = d[keep].mean(0)
+        return [ms, float(t[0]), float(t[1]), 0.0, 0.0, int(keep.sum()), raw, float(np.median(np.hypot(*(d[keep] - t).T)))]
     if len(P) < 20:
         return [ms, np.nan, np.nan, np.nan, np.nan, len(P), np.nan, np.nan]
     X, Y, d = P[:, 0] - cm.cx, P[:, 1] - cm.cy, M - P
@@ -335,7 +347,7 @@ def cmd_align(a):
     if not a.all:
         frames = clean_frames(a.night, frames, a.glow, a.max_ratio)
     with Pool(a.jobs) as p:
-        out = np.array(p.map(_align_one, [(f[1], a.camera, a.glow) for f in frames], chunksize=4))
+        out = np.array(p.map(_align_one, [(f[1], a.camera, a.glow, a.roi_stars) for f in frames], chunksize=4))
     out = out[np.argsort(out[:, 0])]
     ok = np.isfinite(out[:, 1])
     dst = a.out or f"{night_root(a.night)}/derot-sky-align.npy"
@@ -1001,6 +1013,8 @@ def main():
     al.add_argument("--max-ratio", type=float, default=1.5); al.add_argument("--all", action="store_true",
                     help="align every frame, not only the clean ones")
     al.add_argument("-j", "--jobs", type=int, default=4); al.add_argument("-o", "--out")
+    al.add_argument("--roi-stars", help="JSON [[ra, dec], ...] deg: align on these stars only, translation only "
+                    "(a local fit around a target near the frame edge)")
     s = sub.add_parser("stack"); s.add_argument("camera"); s.add_argument("night")
     s.add_argument("--glow", required=True); s.add_argument("--ref-utc", required=True)
     s.add_argument("--from", dest="start"); s.add_argument("--to", dest="end")

@@ -5,7 +5,7 @@ usage: elong.py  (paths below; run in ~/tmp/m31 on muppet with DEROT_CAMERA=astr
 import os, sys, glob, numpy as np, datetime as dt, importlib.util, importlib.machinery, warnings; warnings.filterwarnings("ignore")
 from astropy.io import fits; from scipy.ndimage import median_filter, maximum_filter
 spec = importlib.util.spec_from_loader("ds", importlib.machinery.SourceFileLoader("ds", os.path.expanduser("~/astro/bin/derot-sky")))
-ds = importlib.util.module_from_spec(spec); sys.argv = ["x"]; spec.loader.exec_module(ds)
+ARGS = sys.argv[1:]; ds = importlib.util.module_from_spec(spec); sys.argv = ["x"]; spec.loader.exec_module(ds)
 sys.path.insert(0, os.path.expanduser("~/astro")); from astro.skyglow import CameraModel
 ns = {}; exec(open("m31_cover.py").read().split("day = ")[0], ns); enu = ns["enu"]
 CX, CY = 2151, 1098
@@ -28,7 +28,7 @@ def shape(im, cx=CX, cy=CY, raw=False):
     pa = 0.5 * np.degrees(np.angle(np.mean(np.exp(2j * np.radians(o[:, 2])) * (o[:, 0] - o[:, 1]))))
     return f"n={len(o):3d} major {np.median(o[:,0]):.2f} minor {np.median(o[:,1]):.2f} ratio {np.median(o[:,0]/o[:,1]):.2f} PA {pa:+5.0f}"
 cam = CameraModel("astrocam-1013.json")
-for night, ref in [("2026-10-13", "19:40:00"), ("2026-09-21", None)]:
+for night, ref in ([] if ARGS else [("2026-10-13", "19:40:00"), ("2026-09-21", None)]):
     fr = ds.night_frames(night); exp = ds.EXPTIME_S
     if ref is None:   # sidereal-matched ref used by build-nights.sh
         d = (dt.date(2026, 10, 13) - dt.date.fromisoformat(night)).days
@@ -45,6 +45,6 @@ for night, ref in [("2026-10-13", "19:40:00"), ("2026-09-21", None)]:
     o = np.concatenate([q for q in pool if len(q)])
     pa = 0.5 * np.degrees(np.angle(np.mean(np.exp(2j * np.radians(o[:, 2])) * (o[:, 0] - o[:, 1]))))
     print(f"   raw x{len(pool)}  n={len(o):3d} major {np.median(o[:,0]):.2f} minor {np.median(o[:,1]):.2f} ratio {np.median(o[:,0]/o[:,1]):.2f} PA {pa:+5.0f}")
-for s in ["stack-1013", "build/2026-09-21/stack", "stack-4n", "stack-17nf"]:
+for s in ARGS or ["stack-1013", "build/2026-09-21/stack", "stack-4n", "stack-17nf"]:
     im = fits.getdata(f"{s}/derot-sky.fits"); im = im.sum(0) if im.ndim == 3 else im
     print(f"{s:24s} {shape(im)}")
