@@ -220,7 +220,7 @@ noon-rollover-aware) skip the band gate. Useful for spot-checks like
 - **astrometry.net** (`solve-field --tweak-order 3 --pixel-error 1`)
   for plate solving when needed — writes SIP polynomial distortion
   into the WCS header.
-- **Splay** (`~/super/bin/splay`) — preferred visual inspector for
+- **Splay** (`splay`, i.e. `~/splay/bin/splay`; in the browser since 2026-12-24) — preferred visual inspector for
   FITS and image sequences. Reach for it first.
 - **oiiotool** (OpenImageIO) for format conversion (FITS ↔ EXR ↔
   standard images).
