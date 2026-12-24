@@ -50,6 +50,21 @@ class CameraConfig:
     def get(self, key, default=None):
         return self._data.get(key, default)
 
+    def epoch_of_night(self, night: str) -> int | None:
+        """Calibration epoch (position_registry key) for a night label
+        YYYY-MM-DD, from the registry 'dates' (first..last, either end open).
+
+        DATE RULE (Peter, 2026-12-24): these dates are authoritative and win
+        over a frame's POSINDEX header when the two disagree (POSINDEX is
+        stamped from whatever position_index the daemon loaded, so it lags a
+        hardware change until camera.json is bumped). None if no epoch covers
+        the night or the camera has no registry."""
+        for key, entry in (self._data.get("position_registry") or {}).items():
+            first, _, last = str(entry.get("dates", "")).partition("..")
+            if (not first or night >= first) and (not last or night <= last):
+                return int(key)
+        return None
+
     @property
     def frames_root(self) -> Path:
         """Where this camera's frames live, resolved per-host.
