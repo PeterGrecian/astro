@@ -188,7 +188,8 @@ def close_window(idx, w_start, w_end, recent, rgb_pattern,
                  frames_dir, rotate_180,
                  noise_floor_mult=0.0, mean_mult=1.0,
                  signed=False, neg_blue=False,
-                 line_field=None, line_L=7, glow=False, mask=None):
+                 line_field=None, line_L=7, glow=False, mask=None,
+                 clip=None, stretch_log=None):
     """Find the frames in [w_start, w_end), compute (max - k·mean)
     optionally minus a noise floor, render."""
     in_win = [(t, f) for (t, f) in recent if w_start <= t < w_end]
@@ -226,7 +227,11 @@ def close_window(idx, w_start, w_end, recent, rgb_pattern,
     elif rgb_pattern is not None:
         render_asinh_jpeg_rgb(out_img, out_path, rotate_180=rotate_180)
     else:
-        render_asinh_jpeg(out_img, out_path, rotate_180=rotate_180, mask=mask)
+        lo, hi = render_asinh_jpeg(out_img, out_path, rotate_180=rotate_180,
+                                   mask=mask, clip=clip)
+        if stretch_log is not None:          # the auto stretch each window would have had
+            stretch_log.write(f"{idx},{w_start.isoformat()},{len(in_win)},{lo:.3f},{hi:.3f}\n")
+            stretch_log.flush()
     print(f"  closed window {idx:05d}  ({len(in_win)} frames)")
 
 
@@ -266,6 +271,13 @@ def main() -> int:
                     help="with --glow-model: black everything outside the model's sky mask, "
                          "eroded ERODE blocks (3 matches derot-sky's video default), and take "
                          "the stretch from the sky only")
+    ap.add_argument("--keep-border", action="store_true",
+                    help="with --mask-foreground: erode from the foreground only, not from the "
+                         "frame edge (which is sky)")
+    ap.add_argument("--stretch", metavar="LO:HI",
+                    help="grey only: one fixed clip for every window, in image units (ADU of the "
+                         "glow-subtracted residual), instead of per-window percentiles. Each "
+                         "window's auto LO/HI is logged to OUT_DIR/stretch.csv either way")
     ap.add_argument("--bg-median", type=int, default=0, metavar="N",
                     help="subtract a per-pixel running median of N frames (detrans-sweep's "
                          "RunningMedian) instead of the glow model; grey only")
@@ -292,6 +304,12 @@ def main() -> int:
     sweep_end = parse_hhmm_to_utc(args.night, args.sweep_end)
     windows = list_windows(sweep_start, sweep_end, window, step)
 
+    clip = None
+    if args.stretch:
+        lo_s, _, hi_s = args.stretch.partition(":")
+        clip = (float(lo_s), float(hi_s))
+        if clip[1] <= clip[0]:
+            ap.error("--stretch LO:HI needs HI > LO")
     rotate_180 = False
     fg_mask = [None]   # filled on the first frame (needs its shape)
     if args.synthetic:
@@ -341,7 +359,8 @@ def main() -> int:
                 else:
                     f = load_fits_binned(p, rgb_pattern)
                 if glow is not None and args.mask_foreground is not None and fg_mask[0] is None:
-                    fg_mask[0] = glow.sky_mask(f.shape, args.mask_foreground)
+                    fg_mask[0] = glow.sky_mask(f.shape, args.mask_foreground,
+                                                keep_border=args.keep_border)
                 if rmed is not None:
                     yield t, f
                 else:
@@ -351,6 +370,8 @@ def main() -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     frames_dir = args.out_dir / "frames"
     frames_dir.mkdir(exist_ok=True)
+    stretch_log = open(args.out_dir / "stretch.csv", "w")
+    stretch_log.write("window,start_utc,frames,auto_lo,auto_hi\n")
 
     pending = list(windows)
     recent = deque()  # (t, binned_frame)
@@ -395,7 +416,8 @@ def main() -> int:
                          mean_mult=args.mean_mult,
                          signed=args.signed, neg_blue=args.neg_blue,
                          line_field=line_field, line_L=args.line_L,
-                         glow=bool(args.glow_model or args.bg_median), mask=fg_mask[0])
+                         glow=bool(args.glow_model or args.bg_median), mask=fg_mask[0],
+                         clip=clip, stretch_log=stretch_log)
 
         # Prune deque: drop frames older than the oldest still-open
         # window's start.
@@ -415,7 +437,8 @@ def main() -> int:
                      noise_floor_mult=args.noise_floor_mult,
                      signed=args.signed, neg_blue=args.neg_blue,
                      line_field=line_field, line_L=args.line_L,
-                     glow=bool(args.glow_model or args.bg_median), mask=fg_mask[0])
+                     glow=bool(args.glow_model or args.bg_median), mask=fg_mask[0],
+                         clip=clip, stretch_log=stretch_log)
 
     print(f"diff-sweep: {n} frames in, {len(windows)} JPEGs written")
 

@@ -315,8 +315,14 @@ def render_signed_asinh_jpeg_rgb(img, dst_path, hi_pct=JPEG_HI_PCT,
 def render_asinh_jpeg(img, dst_path, lo_pct=JPEG_LO_PCT, hi_pct=JPEG_HI_PCT,
                       asinh=JPEG_ASINH, quality=88, ignore_zero=False,
                       rotate_180=False, area_gain_strength=0.0, sky_frac=0.0,
-                      mask=None):
+                      mask=None, clip=None):
     """Asinh-stretched grayscale JPEG. Returns (lo, hi) clip values.
+
+    clip: (lo, hi) fixed clip values in image units, overriding the
+    percentiles, so every frame of a sequence shares one stretch (the
+    per-frame stretch amplifies a small residual whenever the sky changes,
+    e.g. astrocam 2026-11-29's lab light going off). The return value is
+    still the percentile (lo, hi) the frame WOULD have had, for logging.
 
     mask: boolean, True = sky. Stretch percentiles come from the sky only and
     everything else renders black (foreground: trees, roof).
@@ -346,7 +352,8 @@ def render_asinh_jpeg(img, dst_path, lo_pct=JPEG_LO_PCT, hi_pct=JPEG_HI_PCT,
     hi = float(np.percentile(sample, hi_pct))
     if hi <= lo:
         hi = lo + 1.0
-    s = np.clip((f - lo) / (hi - lo), 0, 1)
+    use_lo, use_hi = (lo, hi) if clip is None else (float(clip[0]), float(clip[1]))
+    s = np.clip((f - use_lo) / (use_hi - use_lo), 0, 1)
     s = np.arcsinh(s * asinh) / np.arcsinh(asinh)
     u8 = (s * 255).astype(np.uint8)
     if mask is not None:

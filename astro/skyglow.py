@@ -62,13 +62,19 @@ class GlowModel:
         out = f - np.tensordot(amp, self._full, axes=1)
         return (out, amp, rms, level) if return_fit else out
 
-    def sky_mask(self, shape, erode=1):
+    def sky_mask(self, shape, erode=1, keep_border=False):
         """Full-resolution boolean sky mask, eroded `erode` blocks from the
-        foreground so the shifting edges (trees, roof) go too."""
+        foreground so the shifting edges (trees, roof) go too.
+
+        keep_border: erode only from the foreground, not from the frame edge.
+        By default (border_value 0) erosion also eats `erode` blocks round the
+        whole frame border: at erode 3 on astrocam 2026-11-29 that is ~10% of
+        the frame that is sky, not foreground (61.7% sky vs 71.3% kept)."""
         from scipy.ndimage import binary_erosion
         if erode < 0:                      # negative: no foreground mask at all
             return np.ones(shape, bool)
-        m = binary_erosion(self.sky, iterations=erode, border_value=0) if erode else self.sky
+        m = (binary_erosion(self.sky, iterations=erode, border_value=int(keep_border))
+             if erode else self.sky)
         full = np.kron(m, np.ones((self.bs, self.bs), bool))
         out = np.zeros(shape, bool)
         h, w = min(shape[0], full.shape[0]), min(shape[1], full.shape[1])
