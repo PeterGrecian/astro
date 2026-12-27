@@ -1,7 +1,7 @@
 """Combine per-night M31 window stacks onto the 10-13 grid: register each night's crop to 10-13 by
 FFT cross-correlation of star-dominated high-pass images (integer px), then inverse-variance mean.
 Writes STACKDIR-out/derot-sky.fits (full 10-13 frame, combined crop pasted in) for m31_crop.py.
-usage: m31_combine.py OUT REF_STACK OTHER_STACK..."""
+usage: m31_combine.py OUT REF_STACK OTHER_STACK... [--flatten [--flat-w F]]"""
 import sys, os, numpy as np
 from astropy.io import fits
 from scipy.ndimage import median_filter, maximum_filter, affine_transform, shift as ndshift
@@ -14,11 +14,16 @@ def crop(a): return a[CY - H:CY + H, CX - H:min(CX + H, a.shape[1])]
 def hp(c, w):
     c = np.where(w > 0.2 * w.max(), np.nan_to_num(c), 0.0); return np.clip(c - median_filter(c, 9), 0, None)
 FLAT = "--flatten" in others; others = [o for o in others if o != "--flatten"]
+# --flat-w F: fit the flatten over weight > F of each night's max (default 0.5). Use 0.2, the inclusion
+# threshold below: a night whose part of the crop is all 0.2-0.5 (10-09 at M31) is otherwise never fitted,
+# and the steps at the nights' coverage edges survive (the 3n/4n "shaft", astro-deliverables 2026-12-21).
+FLATW = 0.5
+if "--flat-w" in others: k = others.index("--flat-w"); FLATW = float(others[k + 1]); del others[k:k + 2]
 # --flatten: per-night sky gradients (moonlight, glow-model residuals) set the large-scale floor: the
 # background-box spread grew 0.045 -> 0.060 from 4 to 19 nights unflattened. Subtract a sigma-clipped
 # quadratic fitted outside an 80 px disc around M31 from each night before combining.
 def flatten(c, w):
-    yy, xx = np.mgrid[:c.shape[0], :c.shape[1]] / 300.0 - 1; ok = (w > 0.5 * w.max()) & np.isfinite(c) & (np.hypot(yy, xx) * 300 > 80)
+    yy, xx = np.mgrid[:c.shape[0], :c.shape[1]] / 300.0 - 1; ok = (w > FLATW * w.max()) & np.isfinite(c) & (np.hypot(yy, xx) * 300 > 80)
     A = np.stack([np.ones_like(xx), xx, yy, xx * xx, xx * yy, yy * yy], -1); v = np.nan_to_num(c)
     for _ in range(4):
         p = np.linalg.lstsq(A[ok], v[ok], rcond=None)[0]; r = v - A @ p
