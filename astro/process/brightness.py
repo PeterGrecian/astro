@@ -132,6 +132,22 @@ def sky_mag_for(cfg, night: str | None):
     return found
 
 
+def mag_gridlines(ax, m0, s0, k, step=0.5, **grid_kw):
+    """Rule the horizontal grid at round mag/arcsec^2, where the right-hand
+    axis puts its ticks, not at whole bits (Peter, 2026-12-28). m0, s0, k are
+    the same zero point the secondary axis uses: m = m0 - k * (log2(y) - s0).
+
+    The lines ride on the bits axis's minor ticks (no marks, no labels), so
+    they follow any later set_ylim; the left axis keeps its bit labels."""
+    from matplotlib.ticker import FixedLocator, NullFormatter
+    mags = np.arange(8.0, 26.0 + 1e-9, step)
+    ax.yaxis.set_minor_locator(FixedLocator(np.power(2.0, s0 + (m0 - mags) / k)))
+    ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.tick_params(axis="y", which="minor", length=0)
+    ax.grid(False, axis="y", which="major")
+    ax.grid(True, axis="y", which="minor", **grid_kw)
+
+
 def chart_zero(cfg) -> tuple[float | None, str]:
     """The ADU the brightness charts subtract before taking log2, and its
     axis label. Returns (value, label).
@@ -949,6 +965,7 @@ def plot_night(rows, night: str, camera: str, out_path: Path,
             sec.yaxis.set_minor_locator(NullLocator())
             sec.yaxis.set_major_formatter(FormatStrFormatter("%.1f"))
             sec.set_ylabel(f"mag/arcsec\u00b2 ({sm.get('band', '')})")
+            mag_gridlines(ax_sky, m0, s0, k, alpha=0.25, linestyle=":")
         except Exception:
             pass
 

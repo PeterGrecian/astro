@@ -39,7 +39,7 @@ from matplotlib.ticker import FuncFormatter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from astro.config import CameraConfig
-from astro.process.brightness import sky_mag_for
+from astro.process.brightness import sky_mag_for, mag_gridlines
 from astro.process.brightness import (sky_exposure_keep, brightness_baselines, chart_zero, darkest_anchor, notes_below,
                                       daylight_keep_mask, draw_baselines, excluded_spells,
                                       find_night_csvs, in_spells, lsb_align, night_exptime)
@@ -384,6 +384,8 @@ def run(args, cfg):
     else:
         ax.set_title("How dark the sky was overnight")
     ax.grid(True, alpha=0.3)
+    if sm and zero_label == "black level":
+        mag_gridlines(ax, m0, s0, k, alpha=0.3)   # horizontal grid in mag, not bits (Peter 12-28)
     ax.xaxis.set_major_locator(mdates.HourLocator(interval=1))
     ax.xaxis.set_major_formatter(
         mdates.DateFormatter("%H:%M", tz=LONDON))
