@@ -44,13 +44,14 @@ says 5.36621 days, 5 days 8 hours 47 minutes.
 
 ## The archetypal Cepheid variable
 
-It gives its name to the Cepheids. The slower a Cepheid beats, the more light
+In 1784 John Goodricke, in York, UK, first noticed the variability, and this
+star gives its name to the Cepheids. The slower a Cepheid beats, the more light
 it really gives out, so timing one tells you how far away it is. Henrietta
 Leavitt found that rule, and Edwin Hubble used it to show that Andromeda is a
-galaxy far outside our own. The beat of this one was first noticed from York,
-by John Goodricke, in 1784.
+galaxy far outside our own.
 
-It suits us too: from London it never sets, it is easy to see by eye, and it
+It suits us too: from London it never sets, being never more than 70 degrees
+from the zenith; it is easy to see by eye, and it
 has steady stars close by to compare it with.
 
 ## How it was measured
