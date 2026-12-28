@@ -59,7 +59,7 @@ A ballpark calculation: distance ≈ √(period in days) × 10^(magnitude ÷ 5) 
 that gives about 800 light years, 10% short because we measure it a little
 too bright.
 
-It suits us too. It is a star which is always above the horizon: once a day,
+Delta Cephei is a really good example. It is a star which is always above the horizon: once a day,
 passing below the pole due north, it is still about 20 degrees above the
 northern horizon, and at its highest, on the other side of the pole, it passes
 about 7 degrees from overhead. It never sets because it is only 31.5 degrees
