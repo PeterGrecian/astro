@@ -56,28 +56,6 @@ light years away. Andromeda is about 2.5 million, nearly 3,000 times further,
 so only the brightest Cepheids can be seen there, which vary more slowly: the
 first one Hubble found takes 31 days.
 
-Turning the rule into distances needs Cepheids whose distance is known some
-other way, and for a long time there were almost none. They are all too far
-away for their parallax (the small shift against more distant stars as the
-Earth goes round the Sun) to be measured, so the first calibrations were
-statistical, from how fast nearby Cepheids drift across the sky. That was
-enough to put Andromeda at around a million light years in the 1920s, and
-for the scale of the universe to be known roughly long before any Cepheid's
-parallax was. The Hipparcos satellite measured Delta's roughly in 1997 and
-the Hubble Space Telescope precisely in 2002; Gaia now has hundreds, which
-pins the scale down to a few percent. This is the first
-rung of the distance ladder: parallax calibrates the Cepheids, Cepheids
-calibrate exploding stars in galaxies further away, and those reach across
-the universe.
-
-The make-up of the star matters too. How much of the elements heavier than
-helium (astronomers call them all "metals") a Cepheid contains changes how
-bright it is for its period. Hubble made Andromeda under a million light
-years away. In 1952 Walter Baade found there are two kinds of Cepheid, and the
-rule had been set partly with the fainter, metal-poor kind; correcting it
-doubled the distance. Today's 2.5 million is still argued over, but at the
-level of a few percent.
-
 A ballpark calculation: distance ≈ √(period in days) × 10^(magnitude ÷ 5) ×
 62 light years. For Delta, with our own average brightness of magnitude 3.74,
 that gives about 800 light years, 10% short because we measure it a little
@@ -133,3 +111,32 @@ that the helium layer is what does it. How such ions absorb light at the
 temperatures and pressures inside a star is very difficult to measure on
 Earth, so it is mostly calculated; the few laboratory checks (iron, at
 the Sandia Z machine in 2015) came out higher than the calculations.
+
+## A history of the astrophysics
+
+Turning the rule into distances needs Cepheids whose distance is known some
+other way, and for a long time there were almost none. They are all too far
+away for their parallax (the small shift against more distant stars as the
+Earth goes round the Sun) to be measured. The first calibration, by Ejnar
+Hertzsprung at Potsdam in 1913, was statistical instead. The Sun's motion
+through the galaxy makes nearby stars seem to drift the other way, nearer
+ones faster; one star's drift is lost in its own motion, but averaged over
+13 Cepheids it gave their mean distance. It put the Small Magellanic Cloud
+about six times too close (nobody yet knew that dust dims the stars), but
+refined by Harlow Shapley in 1918 it was enough to put Andromeda at around a
+million light years in the 1920s, and
+for the scale of the universe to be known roughly long before any Cepheid's
+parallax was. The Hipparcos satellite measured Delta's roughly in 1997 and
+the Hubble Space Telescope precisely in 2002; Gaia now has hundreds, which
+pins the scale down to a few percent. This is the first
+rung of the distance ladder: parallax calibrates the Cepheids, Cepheids
+calibrate exploding stars in galaxies further away, and those reach across
+the universe.
+
+The make-up of the star matters too. How much of the elements heavier than
+helium (astronomers call them all "metals") a Cepheid contains changes how
+bright it is for its period. Hubble made Andromeda under a million light
+years away. In 1952 Walter Baade found there are two kinds of Cepheid, and the
+rule had been set partly with the fainter, metal-poor kind; correcting it
+doubled the distance. Today's 2.5 million is still argued over, but at the
+level of a few percent.
