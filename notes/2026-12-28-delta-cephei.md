@@ -24,6 +24,17 @@ figures:
       Delta is brighter in the left picture than in the right one, taken 4 days
       later. It is easier to see that on the left it is similar to Zeta,
       and on the right not as bright as it. Each picture is 40 one-minute frames added together.
+  - src: astro/notes/figs/2026-12-28-delta-cephei/wide.png
+    taken: [2026-08-06]
+    field: "68° × 42°, 10° scale bar drawn in"
+    caption: >
+      Where Delta Cephei sits in the sky: the whole astrocam picture, one
+      1-minute frame at 00:30 on 7 August, matched to the star catalogue.
+      Delta (orange) is in Cepheus, with Zeta and Epsilon just beside it; the
+      orange square is the 3.5° field of the first picture. Polaris and the
+      celestial pole are left of centre, and Cassiopeia's W is below Delta.
+      The 10° bar is measured from stars near Delta: this wide lens squeezes
+      the sky towards the edges, so the bar holds only near Delta.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
     taken: [2026-08-01, 2026-10-21]
     nights: 49
