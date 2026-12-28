@@ -12,25 +12,25 @@ source:
   reference_frame: 1790043983195.fits.fz (2026-09-22T02:26:23.195Z)
   tools: [solve-field, cross-match-gaia]
   catalogue: Tycho-2 indexes (astrometry.net, muppet) for the solve; Gaia DR3 for the magnitudes
-  scratch: muppet:/home/peter/tmp/platesolve
+  scratch: muppet:/home/peter/tmp/platesolve (gone)
+  figure: "redone 2026-12-28 (Peter: the 600 px crop with its sky wash read oddly, and had no scale): scratch/platesolve/ps_crop.py (2x2-binned green, 720 px crop at binned (470, 470), sky minus a 41 px median) -> solve-field (Tycho-2 index 14, 175 matches, 22.6 x 22.0 deg) -> ps_figure.py; work dir muppet ~/tmp/ps-fig"
   scratch_note: >
     Crops, WCS files, correspondence tables and detection CSVs are SCRATCH.
     The archive needed to redo the whole thing is astrocam-frames/2026-09-21.
     Measurements and solve by astro-capture, 2026-09-22.
 figures:
-  - src: ~/tmp/platesolve/crop_centre.fits
-    field: "9.8° × 9.8°"
+  - src: astro/notes/figs/2026-09-22-astrocam-plate-solve/solve.png
+    field: "22.6° × 22.0°, 5° scale bar drawn in"
     caption: >
-      One 600-pixel crop of the green channel, as the solver saw it. The
-      circles are the 18 stars it matched to the catalogue — that match is
-      what turns a picture into a measurement. The bright wash to the lower
-      left is the sky itself, which is the subject of the companion note.
-    stretch: {fn: asinh, gain: 4.0, lo_pct: 60, hi_pct: 99.5}
-    overlay: {corr: ~/tmp/platesolve/crop_centre.corr, radius: 14}
+      One minute's exposure on the night of 21 September, the green light only,
+      cropped around the Little Dipper with the sky glow flattened. The blue circles are the 175 stars the solver matched to the
+      catalogue without being told where the camera was pointing; the bright
+      ones are named. The orange cross is the celestial pole, just beside
+      Polaris.
 ---
 
-A camera that knows nothing about the sky can still be told where it is
-pointing and how sensitive it is, by the stars in its own picture. It works
+We use published catalogues to find our way around the sky and to calibrate
+our brightness measurements. It works
 in two steps: first work out *which* stars these are, then look up how
 bright they are already known to be. Do both on one frame and the camera has
 calibrated itself against the sky it was photographing.
@@ -44,8 +44,8 @@ was pointed. It looks at the pattern of bright points, searches for a
 matching pattern in its star catalogue, and reports where on the sky that
 pattern sits and at what scale.
 
-All five crops solved. The picture above is the centre crop with the matched
-stars circled.
+All five crops solved. The picture above is a wider crop of the same frame,
+solved the same way, with the matched stars circled.
 
 That immediately fixed something we had been carrying for months.
 
