@@ -19,7 +19,7 @@ def solve(M):
     return F, T
 def tie(F, px, sel):
     j = H.index(DEL); X = np.array([[1, cat[h][1] - .78, (px[i][0] - px[j][0]) / 300, (px[i][1] - px[j][1]) / 300] for i, h in enumerate(H)])
-    m = -2.5 * np.log10(np.maximum(F, 1e-6)); y = np.array([cat[h][0] for h in H]) - m; ok = np.isin(np.arange(len(H)), sel); ok[j] = False; w = np.ones(len(H))
+    m = -2.5 * np.log10(np.maximum(F, 1e-6)); y = np.array([cat[h][0] for h in H]) - m; ok = np.isin(np.arange(len(H)), sel) & np.isfinite(y) & (F > 0); ok[j] = False; w = np.ones(len(H))
     for _ in range(8):                                                    # Huber weights against a bad neighbour
         s = np.sqrt(w)[:, None] * X; p = np.linalg.lstsq(s[ok], (np.sqrt(w) * y)[ok], rcond=None)[0]; r = y - X @ p; w = np.minimum(1, .05 / np.maximum(np.abs(r), 1e-6))
     return m[j] + p[0], p, 1.4826 * np.median(np.abs(r[ok]))
@@ -42,5 +42,5 @@ for f in sorted(glob.glob(f"{D}/2026-*.csv")):
         k = rng.integers(0, len(M), len(M)); c = rng.choice(al[al != j], len(H) - 1); Fb, _t = solve(M[k]); bs.append(tie(Fb, px, np.unique(c))[0])
     tm = np.mean([dt.datetime.fromisoformat(t + "+00:00").timestamp() for t in tt]); iso = dt.datetime.fromtimestamp(tm, dt.timezone.utc).isoformat()[:19]
     lvl = p[0] + 0
-    print(n, iso[8:16], f"{len(M):4d}/{len(ts):<4d} {len(H)-1:3d}  {V:.3f}  {np.std(bs):.3f}  {sc:.3f}  {p[1]:+.2f}  zp {lvl:.2f}")
-    print(f"{n},{iso},{V:.4f},{np.std(bs):.4f},{len(M)}", file=out)
+    print(n, iso[8:16], f"{len(M):4d}/{len(ts):<4d} {len(H)-1:3d}  {V:.3f}  {np.nanstd(bs):.3f}  {sc:.3f}  {p[1]:+.2f}  zp {lvl:.2f}")
+    print(f"{n},{iso},{V:.4f},{np.nanstd(bs):.4f},{len(M)}", file=out)

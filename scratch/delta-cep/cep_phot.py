@@ -14,14 +14,15 @@ B = "/mnt/bigstore/astro-data/astrocam-frames"; M31 = os.path.expanduser("~/tmp/
 LOC = EarthLocation(lat=51.3948 * u.deg, lon=-0.2923 * u.deg); RAD = (3, 4, 5, 6, 8)
 cat = [l.split("\t") for l in open("hip-cep.tsv") if l[:1] != "#"]; cat = [r for r in cat if len(r) >= 5 and r[0].strip().isdigit()]
 HIP = np.array([int(r[0]) for r in cat]); SC = SkyCoord([float(r[1]) for r in cat] * u.deg, [float(r[2]) for r in cat] * u.deg)
-def epoch(n): return 3 if n < "2026-10-17" else 4 if n == "2026-10-17" else 5
+def epoch(n): return 2 if n < "2026-08-20" else 3 if n < "2026-10-17" else 4 if n == "2026-10-17" else 5
 def models():
     m = {p.split("/")[-2]: p for p in glob.glob(f"{M31}/*/cammodel.json")}
     m.update({p.split("/")[-2]: p for p in glob.glob(f"{B}/2026-*/skyglow-cammodel.json")}); return m
 def model_for(n):
     loc = {p[3:-5]: p for p in glob.glob("cm-2026-*.json")}   # solve_night.py: 10-18..22, before the storm remount of 10-23/25
-    if "2026-10-18" <= n <= "2026-10-22" and loc:
-        k = min(loc, key=lambda k: abs(int(k[-2:]) - int(n[-2:]))); return k, loc[k]
+    loc = {k: v for k, v in loc.items() if epoch(k) == epoch(n)}
+    if loc and (epoch(n) == 2 or "2026-10-18" <= n <= "2026-10-22"):   # epoch 2 (before the 08-20 remount) has solved pointings only
+        k = min(loc, key=lambda k: abs((dt.date.fromisoformat(k) - dt.date.fromisoformat(n)).days)); return k, loc[k]
     c = {k: v for k, v in models().items() if epoch(k) == epoch(n) and k < "2026-11-29"}
     if not c: return None, None
     k = min(c, key=lambda k: abs((dt.date.fromisoformat(k) - dt.date.fromisoformat(n)).days)); return k, c[k]

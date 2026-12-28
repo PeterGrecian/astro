@@ -1,0 +1,77 @@
+---
+id: 2026-12-28-delta-cephei
+title: Timing Delta Cephei, a star that beats every 5.4 days
+instrument: astrocam
+date: 2026-12-28
+night: 2026-08-10
+camera: astrocam-v3
+taken: [2026-08-01, 2026-10-21]
+nights: 49
+tags: [delta-cephei, cepheid, variable-star, photometry, astrocam, quests]
+source:
+  frames: "astrocam v3, epochs 2, 3 and 5. Frames while Delta Cephei was in view and the Sun below -12 deg: one every 2 min in Aug-Sep (59.9 s), more densely in Oct (59.9 s, then 14.9 s from 10-09). 61 nights gave a brightness, 49 passed the quality cut"
+  method: "scratch/delta-cep: cep_phot.py (green channel, aperture photometry of Delta and its Hipparcos neighbours) -> cep_flux.py (nightly mean flux against 18-33 steady neighbours, with colour and position terms) -> cep_robust.py (Fourier fit, 1.5-15 d searched, catalogue period not used). Cut: bootstrap error < 0.08 mag and neighbour scatter < 0.15 mag, set without looking at the fit"
+  result: "P = 5.365 +- 0.005 d with 3 harmonics (rms 0.031 mag), 5.363 +- 0.006 with 2; jackknife errors. GCVS 5.366208. Next-best separate period fits 3x worse. Maximum 3 +- 0.6 h after the GCVS ephemeris (6 h with 2 harmonics). V 3.30-4.09 against GCVS 3.48-4.37"
+  render: "crops: cep_crops.py, up to 40 clearest frames a night, north up, one brightness scale set by Zeta and Epsilon Cephei. charts: cep_figs.py. Nightly values: scratch/delta-cep/nightly-2026-08-to-10.csv"
+figures:
+  - src: astro/notes/figs/2026-12-28-delta-cephei/pair.png
+    taken: [2026-08-06, 2026-08-10]
+    field: "3.5° × 3.5° each, 1° scale bar drawn in"
+    caption: >
+      Delta Cephei near its brightest on 6 August and near its faintest on 10
+      August. Zeta and Epsilon Cephei do not change, and both pictures are
+      set to the same brightness by them. Compare Delta with those two. Each
+      picture is 40 one-minute frames added together.
+  - src: astro/notes/figs/2026-12-28-delta-cephei/six.png
+    taken: [2026-08-06, 2026-08-11]
+    field: "3.5° × 3.5° each, 1° scale bar drawn in"
+    caption: >
+      Six nights running, 6 to 11 August: one whole beat. Delta, on the left,
+      fades night by night, then is back to bright by the 11th.
+  - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
+    taken: [2026-08-01, 2026-10-28]
+    caption: >
+      Every night's brightness, with each 5.365-day cycle laid on top of the
+      last. The rise is quick and the fade is slow. Hollow points are nights
+      too noisy to use, mostly cloud or a bright Moon.
+  - src: astro/notes/figs/2026-12-28-delta-cephei/nights.png
+    taken: [2026-08-01, 2026-10-28]
+    caption: >
+      The same nights in the order they happened, with the fitted beat drawn
+      through them.
+---
+
+Delta Cephei is a star that swells and shrinks, brightening and fading as it
+goes. Our own frames say it takes **5.365 days, give or take 0.005**. The
+catalogue says 5.366. The fit was not told the answer.
+
+## Why this star
+
+It gives its name to the Cepheids. The slower a Cepheid beats, the more light
+it really gives out, so timing one tells you how far away it is. Henrietta
+Leavitt found that rule, and Edwin Hubble used it to show that Andromeda is a
+galaxy far outside our own. The beat of this one was first noticed from York,
+by John Goodricke, in 1784.
+
+It suits us too: from London it never sets, it is easy to see by eye, and it
+has steady stars close by to compare it with.
+
+## How it was measured
+
+astrocam points near the pole all night, so the star was already in months of
+frames taken for other reasons. For each night we measured its green light
+against its steady neighbours, from August to October. Of 61 nights, 49 were
+good enough. Then we tried every period from 1.5 to 15 days to see which made
+the nights line up.
+
+## What shows, and what does not
+
+- **The period**, to about seven minutes in five days. No other period comes
+  close: the next best fits three times worse.
+- **The shape**: up in about a day and a half, down in nearly four.
+- **The brightness is a little off.** We make it 0.2 to 0.3 magnitudes
+  brighter than the catalogue, and the swing slightly small. That does not
+  move the period.
+- **The peak comes about three hours later** than the catalogue predicts. That
+  figure shifts with how the curve is drawn, so we do not read anything into
+  it yet.
