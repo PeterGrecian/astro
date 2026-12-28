@@ -113,7 +113,9 @@ about six times too close (nobody yet knew that dust dims the stars), but
 refined by Harlow Shapley in 1918 it was enough to put Andromeda at around a
 million light years in the 1920s, and
 for the scale of the universe to be known roughly long before any Cepheid's
-parallax was. The Hipparcos satellite measured Delta's roughly in 1997 and
+parallax was.
+
+The Hipparcos satellite measured Delta's roughly in 1997 and
 the Hubble Space Telescope precisely in 2002; Gaia now has hundreds, which
 pins the scale down to a few percent. This is the first
 rung of the distance ladder: parallax calibrates the Cepheids, Cepheids
