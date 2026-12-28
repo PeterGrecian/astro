@@ -1,19 +1,31 @@
 ---
 id: 2026-10-21-astrocam-rings-not-the-glass
-title: astrocam's rings outlived the glass, so they are inside the camera
+title: "Investigation underway: astrocam images show rings of unknown origin"
 instrument: astrocam
 date: 2026-10-21
 night: 2026-10-20
 camera: astrocam
 taken: [2026-10-09, 2026-10-20]
-series: astrocam-rings
-tags: [astrocam, interference, flat-field, ir-filter, derotation, follow-up]
-follows: 2026-10-10-astrocam-rings
+position: last
+tags: [astrocam, interference, newtons-rings, flat-field, ir-filter, glow-model, derotation]
 source:
+  merged: "takes in 2026-10-10-astrocam-rings (Newton's rings on astrocam, the glass cover shows itself), removed from the logbook 2026-12-28 at Peter's ask"
+  first_frames: astrocam, night 2026-10-09; 61 clean dark frames spread through the night
+  first_map: astrocam-frames/2026-10-09/derot-sky-residual.npy (median of glow-subtracted frames, each divided by its sky level), built by `derot-sky residual` (astro c2f56bb)
+  first_model: astrocam-frames/2026-10-09/skyglow-cammodel.json (f 1683.9 binned px, lens axis (1155.9, 639.3))
+  first_method: sensor column offsets removed, 3 px smoothing, ring centre found by maximising the contrast of the profile averaged around it; scratch/fringes/rings.py, fig.py
   frames: astrocam, nights 2026-10-09 (glass on), 2026-10-17 (glass off, sensor board refitted), 2026-10-20 (glass off, repointed); 61 clean dark frames per night
   maps: "`derot-sky residual --stat clipped` per Bayer colour (`--channel R/G/B/G1/G2/sum`), a 3-sigma clipped mean of glow-subtracted frames each divided by its sky level (astro bin/derot-sky)"
   fit: "`camera-rings centre` (split-half profile agreement, grid then local refine) and `camera-rings colour` (astro bin/camera-rings); all angles through the 10-09 camera model (same lens)"
 figures:
+  - src: astro/notes/figs/2026-10-10-astrocam-rings/rings.png
+    taken: 2026-10-09
+    field: "75° × 42° (left panel, the whole frame)"
+    caption: >
+      Left: the part of astrocam's 10-09 sky that stays fixed to the camera
+      while the stars turn, as a percentage of the sky's brightness. Houses
+      and the frame edge are masked dark grey. Right: the same, averaged in
+      circles around the ring centre.
   - src: astro/notes/figs/2026-10-21-astrocam-rings-not-the-glass/glass.png
     field: "75° × 42° per panel (the whole frame)"
     caption: >
@@ -23,6 +35,7 @@ figures:
       off. The red cross is the fitted ring centre. Houses, trees and the frame
       edge are masked black.
   - src: astro/notes/figs/2026-10-21-astrocam-rings-not-the-glass/colour.png
+    taken: 2026-10-09
     field: "0-36° from the ring centre"
     caption: >
       The 10-09 rings in each colour, averaged in circles around the centre.
@@ -31,18 +44,91 @@ figures:
       vertical scales.
 ---
 
-Peter, watching the 10-20 video: *"shows fringes despite glass cover
-removed."*
+Peter on 10-10: *"the glass cover for the camera is very thin and flat. probably the cause of the newton's rings."* And on 10-20, watching that night's video: *"shows fringes despite glass cover removed."*
 
-The [10-10 note](2026-10-10-astrocam-rings.md) blamed the rings on a thin
-air gap under the glass screen protector, and Peter took the glass off on
-10-17. This is the follow-up: the rings did not go, so the glass was not
-the cause.
+So the rings are not the glass, and what makes them is still open.
 
-## The rings stayed
+## How the rings turned up
 
-The same median-of-the-night map as before, built for the nights after the
-glass came off, still shows the rings at the same strength: about 0.3% of
+The deep de-rotated sweep for 10-09 turns every frame so the stars stay put
+and averages the night. Once the sky-glow model was fixed, the background was
+flat enough to stretch hard, and it showed five or six concentric rings
+around the pole, steady all night, plus faint vertical stripes.
+
+Rings around the pole are what de-rotation does to anything fixed to the
+camera: a blemish at some distance from the pole is swept round a circle of
+that radius. So the rings said only that something was camera-fixed, not
+what. Taking the median of 61 clear frames in the camera's own frame (the
+stars move between them and drop out) showed the real pattern directly:
+rings in the camera, centred somewhere else entirely.
+
+## What the pattern is
+
+- **Centre** at pixel (973, 850) on the binned frame, 9.4 degrees from the
+  lens axis. It is not the pole (697, 475) and not the lens axis
+  (1156, 639), so it is neither the sky nor the lens.
+- **About seven bright rings** out to 33 degrees from the centre, closing
+  up as they go out: the first bright ring is 10.5 degrees out, the next
+  ones about 5, then 4 degrees apart.
+- **Faint**: about plus or minus 0.3% of the sky's brightness near the
+  centre, up to about 0.8% at the edge. Invisible in any one frame; it took a
+  whole night and a hard stretch to see.
+- The vertical stripes are a separate thing: small offsets between sensor
+  columns.
+
+## The first idea: a thin air gap under the glass
+
+This was the explanation on 10-10. It is withdrawn: the rings outlived the
+glass (below).
+
+The camera is focused on the stars, so the cover glass in front of it is
+completely out of focus. Each pixel looks through the cover in one
+direction. Some light bounces twice inside a thin layer of the cover before
+going on, and when it rejoins the light that went straight through, the two
+interfere. Whether they add or cancel depends on the angle the light crosses
+the layer at, so equal angles give equal brightness: rings, centred on the
+direction square to the layer. Physicists call these fringes of equal
+inclination; Newton's rings are their cousin, from the same thin layer of
+air between two pieces of glass.
+
+That reading makes three checkable claims:
+
+1. **The cover is tilted about 9.4 degrees to the lens.** The ring centre is
+   where the cover's surface is square on, and it sits 9.4 degrees from the
+   lens axis, towards the bottom left of the frame.
+2. **The layer is about 10 micrometres thick, which is air, not glass.**
+   About six and a half rings from the centre to 33 degrees needs a layer
+   about 11 micrometres thick if it is air. Even very thin cover glass is
+   ten or more times thicker, and would crowd dozens of rings into the same
+   space, finer than sky light can show. The
+   layer doing this is the air gap under the cover: Newton's rings in the
+   literal sense.
+3. **It is faint for a reason.** Each glass surface reflects about 4% of the
+   light, so the two-bounce light is weak to begin with, and sky light
+   mixes many colours whose rings fall in different places and mostly blur
+   each other out. About 1% left over is the right size.
+
+One thing does not fit a perfectly even gap: the rings close up more slowly
+than an even layer predicts, and they are squeezed towards the top right.
+The gap is probably a slight wedge or bow, as you would expect for a thin
+cover held at its edges.
+
+## Why it matters
+
+At 1% it is far below anything you would see in a picture, but it is the
+same size as the faint structure the deep sweeps are after, and it is a
+pattern a flat field would need to carry for any careful brightness
+measurement. It may not hold still: it can change with temperature, and
+10-09 had a lens moving during the night, which left a trace of the rings at
+the right edge after correction.
+
+The pipeline now builds this map every night and subtracts it before
+de-rotation (astro c2f56bb). On 10-09 the rings and stripes are gone.
+
+## The glass came off, and the rings stayed
+
+The same median-of-the-night map, built for the nights after Peter took the
+glass off on 10-17, still shows the rings at the same strength: about 0.3% of
 the sky, as on 10-09. The centre barely moved:
 
 | night | what changed | ring centre (binned px) | from the lens axis |
@@ -74,7 +160,7 @@ and the grid.
 
 ## The colour test, and why it rules out a thin gap
 
-The 10-10 note named this as the decisive test: interference in a thin
+This was the decisive test: interference in a thin
 flat layer sets each ring where the light's path difference is a whole
 number of wavelengths, so red rings should sit a little further out than
 green, and blue a little further in, by around 10%.
@@ -130,9 +216,9 @@ moves, in a way a lens effect would not.
   rings that green does not, and a single map made from all four
   photosites under-corrects both. Build it with the clipped average, not
   the median, on these dark nights.
-- The 10-10 note's centre, strength and three-checkable-claims reading
-  still describe the pattern. Its cause does not: claims 1 and 2 (a tilted
-  cover and a 10-micrometre air gap) are withdrawn.
+- The pattern described above, its centre and strength, still stands. The
+  thin-gap reading does not: the tilted cover and the 10-micrometre air gap
+  are withdrawn.
 
 ## Where it stands (December 2026)
 
@@ -168,4 +254,3 @@ also the correction the stacks need.
 A separate ring, from a dried water spot on the lens after the wet nights of
 late October, appears elsewhere in the frame from 10-25. It is unrelated
 to these.
-

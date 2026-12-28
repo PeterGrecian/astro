@@ -264,6 +264,7 @@ def build_entry(card_path: Path, root: Path):
         "night": str(meta.get("night") or ""),
         "tags": [str(t) for t in tags],
         "series": str(meta.get("series") or ""),
+        "position": str(meta.get("position") or ""),
         "summary": summary,
         "sections": sections,
         "figures": figures,
@@ -294,6 +295,10 @@ def ordered(items):
     member falls, members newest first, so the site shows them side by side."""
     items = sorted(items, key=lambda e: (e.get("date") or "", e.get("id") or ""),
                    reverse=True)
+    # position: last (Peter 12-28: the astrocam rings investigation) sends an
+    # entry to the bottom of the logbook, whatever its date.
+    last = [e for e in items if e.get("position") == "last"]
+    items = [e for e in items if e.get("position") != "last"]
     out, done = [], set()
     for e in items:
         sr = e.get("series") or ""
@@ -302,7 +307,7 @@ def ordered(items):
         elif sr not in done:
             done.add(sr)
             out += [m for m in items if m.get("series") == sr]
-    return out
+    return out + last
 
 
 def write_index(s3, index):
