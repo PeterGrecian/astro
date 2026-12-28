@@ -21,7 +21,8 @@ figures:
     caption: >
       Delta Cephei near its brightest on 6 August and near its faintest on 10
       August. Zeta and Epsilon Cephei do not change, and both pictures are
-      set to the same brightness by them. Compare Delta with those two. Each
+      set to the same brightness by them. It is just about possible to see Delta,
+      on the left, dim by the time we get to the picture on the right. Each
       picture is 40 one-minute frames added together.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
     taken: [2026-08-01, 2026-10-28]
