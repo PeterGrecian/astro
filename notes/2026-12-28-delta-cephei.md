@@ -38,9 +38,10 @@ figures:
       through them.
 ---
 
-The ratio of brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. That is
-5 days 8 hours 46 minutes, with an uncertainty of 7 minutes. The catalogue
-says 5.36621 days.
+Delta Cephei changes from about half as bright as its neighbour Zeta Cephei
+to the same as it. Our best fit is for a period of **5.365 days** (5d 8hr
+46min) with an uncertainty of about 0.005 days (7 min). The published value
+is 5.36621 days, so we are very close.
 
 ## The archetypal Cepheid variable
 
