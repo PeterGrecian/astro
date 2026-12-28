@@ -50,8 +50,13 @@ it really gives out, so timing one tells you how far away it is. Henrietta
 Leavitt found that rule, and in 1923 Edwin Hubble used it to show that
 Andromeda is a galaxy far outside our own. Our Cepheid, Delta, is about 890
 light years away. Andromeda is about 2.5 million, nearly 3,000 times further,
-so only the most luminous Cepheids show up there, and those beat slowly: the
+so only the brightest Cepheids can be seen there, which vary more slowly: the
 first one Hubble found takes 31 days.
+
+A ballpark calculation: distance ≈ √(period in days) × 10^(magnitude ÷ 5) ×
+62 light years. For Delta, with our own average brightness of magnitude 3.74,
+that gives about 800 light years, 10% short because we measure it a little
+too bright.
 
 It suits us too. It is a star which is always above the horizon: once a day,
 passing below the pole due north, it is still about 20 degrees above the
