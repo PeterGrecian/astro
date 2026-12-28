@@ -94,20 +94,9 @@ the nights line up.
 
 ## What makes it pulse
 
-A layer of helium a little below the surface, part way through losing its
-last electron, drives the pulse.
-Squeezed gas normally gets hotter and lets light through more easily. In
-this layer the energy of the squeeze goes into pulling electrons off instead,
-so the gas gets denser without getting much hotter, and dense, cool gas
-blocks more light: the helium ions still holding one electron absorb it, and
-so do the freed electrons (bare helium nuclei let it through). Heat from
-below is trapped, the pressure builds, and the layer pushes the star's outer
-parts outward. As they expand, the electrons are recaptured, the layer turns
-clearer, the trapped heat escapes, and the outer parts fall back in to be
-squeezed again. It is complicated in detail, but that is the gist: heat
-trapped and released once every 5.4 days. Arthur Eddington, at Cambridge,
-proposed the idea in 1926, and Sergei Zhevakin, in Moscow, found in 1953
-that the helium layer is what does it. How such ions absorb light at the
+Arthur Eddington, at Cambridge, proposed in 1926 that a layer inside the
+star traps and releases heat, and Sergei Zhevakin, in Moscow, found in 1953
+that it is a layer of helium. How its ions absorb light at the
 temperatures and pressures inside a star is very difficult to measure on
 Earth, so it is mostly calculated; the few laboratory checks (iron, at
 the Sandia Z machine in 2015) came out higher than the calculations.
