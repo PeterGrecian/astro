@@ -41,7 +41,7 @@ comparing its brightness with a nearby star, Zeta Cephei, and the ratio of
 brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. The
 catalogue says 5.366. The fit was not told the answer.
 
-## Why this star
+## The archetypal Cepheid variable
 
 It gives its name to the Cepheids. The slower a Cepheid beats, the more light
 it really gives out, so timing one tells you how far away it is. Henrietta
