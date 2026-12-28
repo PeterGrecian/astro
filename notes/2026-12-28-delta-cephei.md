@@ -47,8 +47,11 @@ says 5.36621 days.
 In 1784 John Goodricke, in York, UK, first noticed the variability, and this
 star gives its name to the Cepheids. The slower a Cepheid beats, the more light
 it really gives out, so timing one tells you how far away it is. Henrietta
-Leavitt found that rule, and Edwin Hubble used it to show that Andromeda is a
-galaxy far outside our own.
+Leavitt found that rule, and in 1923 Edwin Hubble used it to show that
+Andromeda is a galaxy far outside our own. Our Cepheid, Delta, is about 890
+light years away. Andromeda is about 2.5 million, nearly 3,000 times further,
+so only the most luminous Cepheids show up there, and those beat slowly: the
+first one Hubble found takes 31 days.
 
 It suits us too. It is a star which is always above the horizon: once a day,
 passing below the pole due north, it is still about 20 degrees above the
