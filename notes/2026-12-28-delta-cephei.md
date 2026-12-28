@@ -37,9 +37,7 @@ figures:
       through them.
 ---
 
-Delta Cephei is a star that regularly changes brightness. We measure it by
-comparing its brightness with a nearby star, Zeta Cephei, and the ratio of
-brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. The
+The ratio of brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. The
 catalogue says 5.366. The fit was not told the answer.
 
 ## The archetypal Cepheid variable
