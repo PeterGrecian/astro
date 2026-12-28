@@ -1,4 +1,4 @@
-"""Field-note charts. fold.png: every night folded on our own period, two cycles. nights.png: the same nights in date order.
+"""Field-note charts. fold.png: every night folded on our own period, one cycle. nights.png: the same nights in date order.
 Filled = used in the fit, hollow grey = cut on its own noise (cep_robust.py rule), curve = 3-harmonic fit.
 usage: cep_figs.py OUTDIR FLUX.csv... -- LISTING.txt..."""
 import sys, csv, numpy as np, datetime as dt, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt, matplotlib.dates as md
@@ -20,8 +20,8 @@ def pts(a, X, k):
     a.errorbar(X[k & Q], m[k & Q], e[k & Q], fmt="o", ms=8.5, color="#3987e5", mec="#000000", mew=1.2, ecolor="#3987e5", elinewidth=1.3, zorder=3)
     a.plot(X[k & ~Q], m[k & ~Q], "o", ms=8, mfc="none", mec="#8E8E93", mew=1.5, zorder=2)
 f, a = ax_(11, 6.6); ph = (jd - tm) % P
-for s in (-P, 0, P): X = ph + s; pts(a, X, (X > -.8) & (X < 2 * P - .4))
-g = np.linspace(-.8, 2 * P - .4, 1500); a.plot(g, D(g + tm, P) @ c, color="#C3C2B7", lw=2, zorder=1); a.set_xlim(-.8, 2 * P - .4); a.set_xticks(range(0, 11)); a.set_xlabel("Days since brightest, every cycle laid over the last; the pattern is drawn twice")
+pts(a, ph, np.ones(len(ph), bool))   # one cycle, each night once (Peter 12-28; was drawn twice)
+g = np.linspace(-.15, P + .15, 800); a.plot(g, D(g + tm, P) @ c, color="#C3C2B7", lw=2, zorder=1); a.set_xlim(-.15, P + .15); a.set_xticks(range(0, 6)); a.set_xlabel("Days since brightest, every cycle laid over the last")
 a.annotate("", (P, 3.22), (0, 3.22), arrowprops=dict(arrowstyle="<->", color="#E0E0E0", lw=1.5)); a.text(P / 2, 3.205, "5.365 days", ha="center", va="bottom", fontsize=18)
 a.plot([], [], "o", ms=8.5, color="#3987e5", label=f"One night, used ({Q.sum()})"); a.plot([], [], "o", ms=8, mfc="none", mec="#8E8E93", mew=1.5, label=f"Too noisy, left out ({(~Q).sum()})")
 a.legend(loc="upper center", bbox_to_anchor=(.5, 1.12), ncol=2, frameon=False); f.tight_layout(); f.savefig(f"{out}/fold.png", facecolor="#000000"); a.legend_.remove()
