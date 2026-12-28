@@ -97,10 +97,7 @@ the nights line up.
 Arthur Eddington, at Cambridge, proposed in 1926 a mechanism involving the
 opacity of ions near the surface and heat building up deeper in the star,
 and in 1941 suggested hydrogen. Sergei Zhevakin, in Moscow, found in 1953
-that it is helium. How these ions absorb light at the
-temperatures and pressures inside a star is very difficult to measure on
-Earth, so it is mostly calculated; the few laboratory checks (iron, at
-the Sandia Z machine in 2015) came out higher than the calculations.
+that it is helium.
 
 ## A history of the astrophysics
 
