@@ -94,7 +94,8 @@ the nights line up.
 
 ## A history of the astrophysics
 
-Turning the rule into distances needs Cepheids whose distance is known some
+Using Leavitt's rule, connecting brightness and period to distance, needs
+Cepheids whose distance is known some
 other way, and for a long time there were almost none. They are all too far
 away for their parallax (the small shift against more distant stars as the
 Earth goes round the Sun) to be measured. The first calibration, by Ejnar
