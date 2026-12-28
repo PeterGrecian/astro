@@ -48,11 +48,31 @@ is 5.36621 days, so we are very close.
 In 1784 John Goodricke, in York, UK, first noticed the variability, and this
 star gives its name to the Cepheids. The slower a Cepheid beats, the more light
 it really gives out, so timing one tells you how far away it is. Henrietta
-Leavitt found that rule, and in 1923 Edwin Hubble used it to show that
+Leavitt found that rule at Harvard College Observatory in 1912, from Cepheids
+in the Small Magellanic Cloud, and in 1923 Edwin Hubble used it to show that
 Andromeda is a galaxy far outside our own. Our Cepheid, Delta, is about 890
 light years away. Andromeda is about 2.5 million, nearly 3,000 times further,
 so only the brightest Cepheids can be seen there, which vary more slowly: the
 first one Hubble found takes 31 days.
+
+Turning the rule into distances needs Cepheids whose distance is known some
+other way, and for a long time there were almost none. They are all too far
+away for their parallax (the small shift against more distant stars as the
+Earth goes round the Sun) to be measured, so the first calibrations were
+statistical, from how fast nearby Cepheids drift across the sky. The
+Hipparcos satellite measured Delta's parallax roughly in 1997 and the Hubble
+Space Telescope precisely in 2002; Gaia now has hundreds. This is the first
+rung of the distance ladder: parallax calibrates the Cepheids, Cepheids
+calibrate exploding stars in galaxies further away, and those reach across
+the universe.
+
+The make-up of the star matters too. How much of the elements heavier than
+helium (astronomers call them all "metals") a Cepheid contains changes how
+bright it is for its period. Hubble made Andromeda under a million light
+years away. In 1952 Walter Baade found there are two kinds of Cepheid, and the
+rule had been set partly with the fainter, metal-poor kind; correcting it
+doubled the distance. Today's 2.5 million is still argued over, but at the
+level of a few percent.
 
 A ballpark calculation: distance ≈ √(period in days) × 10^(magnitude ÷ 5) ×
 62 light years. For Delta, with our own average brightness of magnitude 3.74,
@@ -60,7 +80,8 @@ that gives about 800 light years, 10% short because we measure it a little
 too bright.
 
 What makes it pulse is a layer a little below the surface where helium is
-part way through losing its last electron, and it works like a valve.
+part way through losing its last electron. It works by a non-linear
+mechanism.
 Squeezed gas normally gets hotter and lets light through more easily. In
 this layer the energy of the squeeze goes into pulling electrons off instead,
 so the gas gets denser without getting much hotter, and dense, cool gas
@@ -69,8 +90,13 @@ so do the freed electrons (bare helium nuclei let it through). Heat from
 below is trapped, the pressure builds, and the layer pushes the star's outer
 parts outward. As they expand, the electrons are recaptured, the layer turns
 clearer, the trapped heat escapes, and the outer parts fall back in to be
-squeezed again. It is complicated in detail, but that is the gist: a heat
-valve that shuts and opens once every 5.4 days.
+squeezed again. It is complicated in detail, but that is the gist: heat
+trapped and released once every 5.4 days. Arthur Eddington, at Cambridge,
+proposed the idea in 1926, and Sergei Zhevakin, in Moscow, found in 1953
+that the helium layer is what does it. How such ions absorb light at the
+temperatures and pressures inside a star is very difficult to measure on
+Earth, so it is mostly calculated; the few laboratory checks (iron, at
+the Sandia Z machine in 2015) came out higher than the calculations.
 
 Delta Cephei is a really good example. It is a star which is always above the horizon: once a day,
 passing below the pole due north, it is still about 20 degrees above the
