@@ -69,8 +69,8 @@ the nights line up.
   close: the next best fits three times worse.
 - **The shape**: up in about a day and a half, down in nearly four.
 - **The brightness is a little off.** We make it 0.2 to 0.3 magnitudes
-  brighter than the catalogue, and the swing slightly small. That does not
-  move the period.
+  brighter than the catalogue, and the swing slightly small: 0.79
+  magnitudes from brightest to faintest, against the catalogue's 0.89.
 - **The peak comes about three hours later** than the catalogue predicts. That
   figure shifts with how the curve is drawn, so we do not read anything into
   it yet.
