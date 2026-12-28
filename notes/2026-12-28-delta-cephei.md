@@ -23,12 +23,6 @@ figures:
       August. Zeta and Epsilon Cephei do not change, and both pictures are
       set to the same brightness by them. Compare Delta with those two. Each
       picture is 40 one-minute frames added together.
-  - src: astro/notes/figs/2026-12-28-delta-cephei/six.png
-    taken: [2026-08-06, 2026-08-11]
-    field: "3.5° × 3.5° each, 1° scale bar drawn in"
-    caption: >
-      Six nights running, 6 to 11 August: one whole beat. Delta, on the left,
-      fades night by night, then is back to bright by the 11th.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
     taken: [2026-08-01, 2026-10-28]
     caption: >
