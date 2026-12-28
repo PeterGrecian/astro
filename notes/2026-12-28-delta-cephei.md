@@ -58,7 +58,7 @@ has steady stars close by to compare it with.
 
 astrocam points near the pole all night, so the star was already in months of
 frames waiting to be examined. It is about 31 degrees from Polaris and has a
-brightness of magnitude 3.5 to 4.4, which is moderately bright. For each night we measured its green light
+brightness of magnitude 3.5 to 4.4, which is moderately bright. For each night we measured its green light (for lowest noise)
 against its steady neighbours, from August to October. Of 61 nights, 49 were
 good enough. Then we tried every period from 1.5 to 15 days to see which made
 the nights line up.
