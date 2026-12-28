@@ -1,6 +1,7 @@
 ---
 id: 2026-12-28-delta-cephei
-title: Timing Delta Cephei, a star that beats every 5.4 days
+title: "Variation in brightness of the classic Cepheid variable – Delta Cephei"
+subtitle: Measured in Surbiton.
 instrument: astrocam
 date: 2026-12-28
 night: 2026-08-10
@@ -41,8 +42,9 @@ figures:
       through them.
 ---
 
-Delta Cephei is a star that swells and shrinks, brightening and fading as it
-goes. Our own frames say it takes **5.365 days, give or take 0.005**. The
+Delta Cephei is a star that regularly changes brightness. We measure it by
+comparing its brightness with a nearby star, Zeta Cephei, and the ratio of
+brightness changes from 0.52 to 1.09. Our own frames say it takes **5.365 days, give or take 0.005**. The
 catalogue says 5.366. The fit was not told the answer.
 
 ## Why this star
