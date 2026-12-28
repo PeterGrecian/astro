@@ -94,9 +94,10 @@ the nights line up.
 
 ## What makes it pulse
 
-Arthur Eddington, at Cambridge, proposed in 1926 that a layer inside the
-star traps and releases heat, and Sergei Zhevakin, in Moscow, found in 1953
-that it is a layer of helium. How its ions absorb light at the
+Arthur Eddington, at Cambridge, proposed in 1926 a mechanism involving the
+opacity of ions near the surface and heat building up deeper in the star,
+and in 1941 suggested hydrogen. Sergei Zhevakin, in Moscow, found in 1953
+that it is helium. How these ions absorb light at the
 temperatures and pressures inside a star is very difficult to measure on
 Earth, so it is mostly calculated; the few laboratory checks (iron, at
 the Sandia Z machine in 2015) came out higher than the calculations.
