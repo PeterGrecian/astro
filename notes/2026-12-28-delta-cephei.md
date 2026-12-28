@@ -79,25 +79,6 @@ A ballpark calculation: distance ≈ √(period in days) × 10^(magnitude ÷ 5) 
 that gives about 800 light years, 10% short because we measure it a little
 too bright.
 
-What makes it pulse is a layer a little below the surface where helium is
-part way through losing its last electron. It works by a non-linear
-mechanism.
-Squeezed gas normally gets hotter and lets light through more easily. In
-this layer the energy of the squeeze goes into pulling electrons off instead,
-so the gas gets denser without getting much hotter, and dense, cool gas
-blocks more light: the helium ions still holding one electron absorb it, and
-so do the freed electrons (bare helium nuclei let it through). Heat from
-below is trapped, the pressure builds, and the layer pushes the star's outer
-parts outward. As they expand, the electrons are recaptured, the layer turns
-clearer, the trapped heat escapes, and the outer parts fall back in to be
-squeezed again. It is complicated in detail, but that is the gist: heat
-trapped and released once every 5.4 days. Arthur Eddington, at Cambridge,
-proposed the idea in 1926, and Sergei Zhevakin, in Moscow, found in 1953
-that the helium layer is what does it. How such ions absorb light at the
-temperatures and pressures inside a star is very difficult to measure on
-Earth, so it is mostly calculated; the few laboratory checks (iron, at
-the Sandia Z machine in 2015) came out higher than the calculations.
-
 Delta Cephei is a really good example. It is a star which is always above the horizon: once a day,
 passing below the pole due north, it is still about 20 degrees above the
 northern horizon, and at its highest, on the other side of the pole, it passes
@@ -128,3 +109,24 @@ the nights line up.
   and so bluer, when it is brightest: Delta's surface goes from about 6,800
   kelvin at its brightest to about 5,500 at its faintest. The camera records
   red, green and blue, so the same frames could show it.
+
+## What makes it pulse
+
+A layer of helium a little below the surface, part way through losing its
+last electron, drives the pulse. It works by a non-linear
+mechanism.
+Squeezed gas normally gets hotter and lets light through more easily. In
+this layer the energy of the squeeze goes into pulling electrons off instead,
+so the gas gets denser without getting much hotter, and dense, cool gas
+blocks more light: the helium ions still holding one electron absorb it, and
+so do the freed electrons (bare helium nuclei let it through). Heat from
+below is trapped, the pressure builds, and the layer pushes the star's outer
+parts outward. As they expand, the electrons are recaptured, the layer turns
+clearer, the trapped heat escapes, and the outer parts fall back in to be
+squeezed again. It is complicated in detail, but that is the gist: heat
+trapped and released once every 5.4 days. Arthur Eddington, at Cambridge,
+proposed the idea in 1926, and Sergei Zhevakin, in Moscow, found in 1953
+that the helium layer is what does it. How such ions absorb light at the
+temperatures and pressures inside a star is very difficult to measure on
+Earth, so it is mostly calculated; the few laboratory checks (iron, at
+the Sandia Z machine in 2015) came out higher than the calculations.
