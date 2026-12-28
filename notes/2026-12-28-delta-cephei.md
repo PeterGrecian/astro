@@ -60,9 +60,12 @@ Turning the rule into distances needs Cepheids whose distance is known some
 other way, and for a long time there were almost none. They are all too far
 away for their parallax (the small shift against more distant stars as the
 Earth goes round the Sun) to be measured, so the first calibrations were
-statistical, from how fast nearby Cepheids drift across the sky. The
-Hipparcos satellite measured Delta's parallax roughly in 1997 and the Hubble
-Space Telescope precisely in 2002; Gaia now has hundreds. This is the first
+statistical, from how fast nearby Cepheids drift across the sky. That was
+enough to put Andromeda at around a million light years in the 1920s, and
+for the scale of the universe to be known roughly long before any Cepheid's
+parallax was. The Hipparcos satellite measured Delta's roughly in 1997 and
+the Hubble Space Telescope precisely in 2002; Gaia now has hundreds, which
+pins the scale down to a few percent. This is the first
 rung of the distance ladder: parallax calibrates the Cepheids, Cepheids
 calibrate exploding stars in galaxies further away, and those reach across
 the universe.
@@ -114,8 +117,7 @@ the nights line up.
 ## What makes it pulse
 
 A layer of helium a little below the surface, part way through losing its
-last electron, drives the pulse. It works by a non-linear
-mechanism.
+last electron, drives the pulse.
 Squeezed gas normally gets hotter and lets light through more easily. In
 this layer the energy of the squeeze goes into pulling electrons off instead,
 so the gas gets denser without getting much hotter, and dense, cool gas
