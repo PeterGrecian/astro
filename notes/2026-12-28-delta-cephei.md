@@ -7,7 +7,6 @@ date: 2026-12-28
 night: 2026-08-10
 camera: astrocam-v3
 taken: [2026-08-01, 2026-10-21]
-nights: 49
 tags: [delta-cephei, cepheid, variable-star, photometry, astrocam, quests]
 source:
   frames: "astrocam v3, epochs 2, 3 and 5. Frames while Delta Cephei was in view and the Sun below -12 deg: one every 2 min in Aug-Sep (59.9 s), more densely in Oct (59.9 s, then 14.9 s from 10-09). 61 nights gave a brightness, 49 passed the quality cut"
@@ -26,12 +25,14 @@ figures:
       picture is 40 one-minute frames added together.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
     taken: [2026-08-01, 2026-10-28]
+    nights: 49
     caption: >
       Every night's brightness, with each 5.365-day cycle laid on top of the
       last. The rise is quick and the fade is slow. Hollow points are nights
       too noisy to use, mostly cloud.
   - src: astro/notes/figs/2026-12-28-delta-cephei/nights.png
     taken: [2026-08-01, 2026-10-28]
+    nights: 49
     caption: >
       The same nights in the order they happened, with the fitted beat drawn
       through them.
