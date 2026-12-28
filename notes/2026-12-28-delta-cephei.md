@@ -59,14 +59,18 @@ A ballpark calculation: distance ≈ √(period in days) × 10^(magnitude ÷ 5) 
 that gives about 800 light years, 10% short because we measure it a little
 too bright.
 
-What makes it pulse is a layer of helium a little below the surface, working
-like a valve. Squeezed, the layer heats up and its helium loses its last
-electron. Helium stripped that far blocks light more strongly, so heat from
+What makes it pulse is a layer a little below the surface where helium is
+part way through losing its last electron, and it works like a valve.
+Squeezed gas normally gets hotter and lets light through more easily. In
+this layer the energy of the squeeze goes into pulling electrons off instead,
+so the gas gets denser without getting much hotter, and dense, cool gas
+blocks more light: the helium ions still holding one electron absorb it, and
+so do the freed electrons (bare helium nuclei let it through). Heat from
 below is trapped, the pressure builds, and the layer pushes the star's outer
-parts outward. As they expand they cool, the helium takes its electron back,
-the layer turns clearer, the trapped heat escapes, and the outer parts fall
-back in to be squeezed again. It is complicated in detail, but that is the
-gist: a heat valve that shuts and opens once every 5.4 days.
+parts outward. As they expand, the electrons are recaptured, the layer turns
+clearer, the trapped heat escapes, and the outer parts fall back in to be
+squeezed again. It is complicated in detail, but that is the gist: a heat
+valve that shuts and opens once every 5.4 days.
 
 Delta Cephei is a really good example. It is a star which is always above the horizon: once a day,
 passing below the pole due north, it is still about 20 degrees above the
