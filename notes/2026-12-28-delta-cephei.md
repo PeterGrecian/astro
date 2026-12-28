@@ -50,9 +50,12 @@ it really gives out, so timing one tells you how far away it is. Henrietta
 Leavitt found that rule, and Edwin Hubble used it to show that Andromeda is a
 galaxy far outside our own.
 
-It suits us too: from London it never sets, being never more than 70 degrees
-from the zenith; it is easy to see by eye, and it
-has steady stars close by to compare it with.
+It suits us too. It is a star which is always above the horizon: once a day,
+passing below the pole due north, it is still about 20 degrees above the
+northern horizon, and at its highest, on the other side of the pole, it passes
+about 7 degrees from overhead. It never sets because it is only 31.5 degrees
+from the pole, and the pole stands 51.4 degrees up in Surbiton. It is easy to
+see by eye, and it has steady stars close by to compare it with.
 
 ## How it was measured
 
