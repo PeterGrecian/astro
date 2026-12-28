@@ -22,7 +22,8 @@ figures:
       August. Zeta and Epsilon Cephei do not change, and both pictures are
       set to the same brightness by them. It is just about possible to see that
       Delta is brighter in the left picture than in the right one, taken 4 days
-      later. Each picture is 40 one-minute frames added together.
+      later. It is easier to see that on the left it is similar to Zeta,
+      and on the right not as bright as it. Each picture is 40 one-minute frames added together.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
     taken: [2026-08-01, 2026-10-21]
     nights: 49
