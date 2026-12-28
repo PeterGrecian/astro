@@ -24,14 +24,14 @@ figures:
       on the left, dim by the time we get to the picture on the right. Each
       picture is 40 one-minute frames added together.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
-    taken: [2026-08-01, 2026-10-28]
+    taken: [2026-08-01, 2026-10-21]
     nights: 49
     caption: >
       Every night's brightness, with each 5.365-day cycle laid on top of the
       last. The rise is quick and the fade is slow. Hollow points are nights
       too noisy to use, mostly cloud.
   - src: astro/notes/figs/2026-12-28-delta-cephei/nights.png
-    taken: [2026-08-01, 2026-10-28]
+    taken: [2026-08-01, 2026-10-21]
     nights: 49
     caption: >
       The same nights in the order they happened, with the fitted beat drawn
@@ -40,7 +40,7 @@ figures:
 
 The ratio of brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. That is
 5 days 8 hours 46 minutes, with an uncertainty of 7 minutes. The catalogue
-says 5.36621 days, 5 days 8 hours 47 minutes.
+says 5.36621 days.
 
 ## The archetypal Cepheid variable
 

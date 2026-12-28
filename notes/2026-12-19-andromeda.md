@@ -6,7 +6,6 @@ date: 2026-12-19
 night: 2026-10-13
 camera: astrocam-v3
 taken: [2026-10-07, 2026-10-13]
-nights: 4
 tags: [m31, andromeda, galaxy, astrocam, derotation, stacking, quests]
 source:
   frames: "astrocam v3, epoch 3 (pointing alt 59 az 25), in M31's evening pass through the field. Four-night version adds 2026-10-07: 184 frames of 59.9 s, 19:34-22:44 UTC (1398 frames, ~8.1 h). Three nights, frames of 14.9 s: 2026-10-09 286 frames 19:26-22:36 UTC; 2026-10-10 375 frames 19:22-22:32 (clouded after ~21:10); 2026-10-13 553 frames 19:10-22:20. 1214 frames, about 5.0 h"
@@ -16,6 +15,7 @@ source:
 figures:
   - src: astro/notes/figs/2026-12-19-andromeda/m31-3n.png
     taken: [2026-10-09, 2026-10-13]
+    nights: 3
     field: "about 5.4° × 5.4°, 1° scale bar drawn in"
     caption: >
       The Andromeda galaxy, M31, from three October nights (9, 10 and 13
@@ -26,6 +26,7 @@ figures:
       of a much wider picture, enlarged six times.
   - src: astro/notes/figs/2026-12-19-andromeda/m31-4n.png
     taken: [2026-10-07, 2026-10-13]
+    nights: 4
     field: "about 5.4° × 5.4°, 1° scale bar drawn in"
     caption: >
       The same with a fourth night added, 7 October: 184 frames of 60
@@ -35,6 +36,7 @@ figures:
       one-minute and 15 second frames be added together.
   - src: astro/notes/figs/2026-12-19-andromeda/m31-3n-labelled.png
     taken: [2026-10-09, 2026-10-13]
+    nights: 3
     field: "about 5.4° × 5.4°, 1° scale bar drawn in"
     caption: >
       The three-night picture, labelled (5.0 hours of exposure). The ellipse
