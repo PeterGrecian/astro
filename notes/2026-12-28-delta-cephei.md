@@ -79,3 +79,7 @@ the nights line up.
   magnitudes from brightest to faintest, against the catalogue's 0.89.
 - **The peak comes about three hours later** than the catalogue predicts.
   I'll figure out why this is at some stage.
+- **The colour changes too, and we have not looked yet.** A Cepheid is hotter,
+  and so bluer, when it is brightest: Delta's surface goes from about 6,800
+  kelvin at its brightest to about 5,500 at its faintest. The camera records
+  red, green and blue, so the same frames could show it.
