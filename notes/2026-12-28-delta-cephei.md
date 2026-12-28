@@ -92,13 +92,6 @@ the nights line up.
   kelvin at its brightest to about 5,500 at its faintest. The camera records
   red, green and blue, so the same frames could show it.
 
-## What makes it pulse
-
-Arthur Eddington, at Cambridge, proposed in 1926 a mechanism involving the
-opacity of ions near the surface and heat building up deeper in the star,
-and in 1941 suggested hydrogen. Sergei Zhevakin, in Moscow, found in 1953
-that it is helium.
-
 ## A history of the astrophysics
 
 Turning the rule into distances needs Cepheids whose distance is known some
@@ -114,6 +107,11 @@ refined by Harlow Shapley in 1918 it was enough to put Andromeda at around a
 million light years in the 1920s, and
 for the scale of the universe to be known roughly long before any Cepheid's
 parallax was.
+
+Arthur Eddington, at Cambridge, proposed in 1926 a mechanism involving the
+opacity of ions near the surface and heat building up deeper in the star,
+and in 1941 suggested hydrogen. Sergei Zhevakin, in Moscow, found in 1953
+that it is helium.
 
 The Hipparcos satellite measured Delta's roughly in 1997 and
 the Hubble Space Telescope precisely in 2002; Gaia now has hundreds, which
