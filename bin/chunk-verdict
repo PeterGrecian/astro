@@ -22,8 +22,17 @@ Chunks outside the judge's CSV entirely (it was not recording) are not in
 `keep`; callers must treat time outside [first, last] of the judge's chunks
 as keep too, so `span` gives that range.
 
+Moonlit stopgap (Peter's go, 2026-12-28): from night MOON_FROM (2026-10-18,
+astrocam's zenith repoint) a chunk whose median is KNOWN but fails the cut
+is still kept when the Moon is above the horizon at the chunk's middle.
+Since the repoint, moonlit mist/haze pushes clear moonlit half-hours past
+16.5 (astro-brightness evidence: Heathrow-clear, moon up, 60% pass vs 82%
+moon down), so a fail with the Moon up is "can't judge", and can't judge is
+kept. Cover-shut (unknown) chunks are still not kept. `moon_kept` counts
+them. --no-moon gives the old verdict.
+
 Usage:
-  chunk-verdict NIGHT [--judge astrocam] [--pad 1] [--thr 16.5]
+  chunk-verdict NIGHT [--no-moon] [--judge astrocam] [--pad 1] [--thr 16.5]
 """
 import argparse
 import json
@@ -36,7 +45,25 @@ from astro.process.brightness import (CHUNK_S, DARK_CHUNK_MAG,  # noqa: E402
                                       dark_chunks, find_night_csvs)
 
 
-def verdict(night, judge="astrocam", pad=1, thr=DARK_CHUNK_MAG):
+MOON_FROM = "2026-10-18"
+
+
+def moon_up_chunks(cfg, chunks):
+    """The chunks (CHUNK_S indices) whose middle has the Moon above the horizon."""
+    if not chunks:
+        return set()
+    from astropy.coordinates import AltAz, EarthLocation, get_body
+    from astropy.time import Time
+    import astropy.units as u
+    loc = getattr(cfg, "location", None) or {}
+    site = EarthLocation(lat=loc["lat_deg"] * u.deg, lon=loc["lon_deg"] * u.deg)
+    cs = sorted(chunks)
+    ts = Time([(c + 0.5) * CHUNK_S for c in cs], format="unix")
+    alt = get_body("moon", ts, site).transform_to(AltAz(obstime=ts, location=site)).alt.deg
+    return {c for c, a in zip(cs, alt) if a > 0}
+
+
+def verdict(night, judge="astrocam", pad=1, thr=DARK_CHUNK_MAG, moon=True):
     cfg = CameraConfig.load(judge)
     csv_p = dict(find_night_csvs(cfg)).get(night)
     out = {"night": night, "judge": judge, "dark": None, "total": None,
@@ -49,6 +76,12 @@ def verdict(night, judge="astrocam", pad=1, thr=DARK_CHUNK_MAG):
         out["why"] = f"no {judge} verdict (no sky_mag, or NOT-SKY)"
         return out
     good = {c for c, m, d in rows if d}        # unknown median -> not kept (astro-storage's rule)
+    moon_kept = set()
+    if moon and night >= MOON_FROM:
+        failed = {c for c, m, d in rows if m is not None and not d}
+        moon_kept = moon_up_chunks(cfg, failed)
+        good |= moon_kept
+    out["moon_kept"] = len(moon_kept)
     padded = {c + k for c in good for k in range(-pad, pad + 1)}
     spans = []
     for c in sorted(padded):
@@ -68,8 +101,10 @@ def main():
     ap.add_argument("--judge", default="astrocam")
     ap.add_argument("--pad", type=int, default=1)
     ap.add_argument("--thr", type=float, default=DARK_CHUNK_MAG)
+    ap.add_argument("--no-moon", action="store_true",
+                    help="old verdict: a moonlit fail is not kept")
     a = ap.parse_args()
-    print(json.dumps(verdict(a.night, a.judge, a.pad, a.thr)))
+    print(json.dumps(verdict(a.night, a.judge, a.pad, a.thr, moon=not a.no_moon)))
 
 
 if __name__ == "__main__":
