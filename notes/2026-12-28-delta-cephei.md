@@ -38,8 +38,9 @@ figures:
       through them.
 ---
 
-The ratio of brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. The
-catalogue says 5.366. The fit was not told the answer.
+The ratio of brightness changes from about 0.5 to 1.0. Our own frames say it takes **5.365 days, give or take 0.005**. That is
+5 days 8 hours 46 minutes, with an uncertainty of 7 minutes. The catalogue
+says 5.36621 days, 5 days 8 hours 47 minutes.
 
 ## The archetypal Cepheid variable
 
