@@ -1,6 +1,6 @@
 ---
 id: 2026-12-28-delta-cephei
-title: "Variation in brightness of the classic Cepheid variable – Delta Cephei"
+title: "Variation in brightness of the classic Cepheid variable star – Delta Cephei"
 subtitle: Measured in Surbiton.
 instrument: astrocam
 date: 2026-12-28
