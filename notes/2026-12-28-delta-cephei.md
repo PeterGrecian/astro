@@ -28,7 +28,7 @@ figures:
     caption: >
       Every night's brightness, with each 5.365-day cycle laid on top of the
       last. The rise is quick and the fade is slow. Hollow points are nights
-      too noisy to use, mostly cloud or a bright Moon.
+      too noisy to use, mostly cloud.
   - src: astro/notes/figs/2026-12-28-delta-cephei/nights.png
     taken: [2026-08-01, 2026-10-28]
     caption: >
@@ -55,7 +55,8 @@ has steady stars close by to compare it with.
 ## How it was measured
 
 astrocam points near the pole all night, so the star was already in months of
-frames taken for other reasons. For each night we measured its green light
+frames waiting to be examined. It is about 31 degrees from Polaris and has a
+brightness of magnitude 3.5 to 4.4, which is moderately bright. For each night we measured its green light
 against its steady neighbours, from August to October. Of 61 nights, 49 were
 good enough. Then we tried every period from 1.5 to 15 days to see which made
 the nights line up.
