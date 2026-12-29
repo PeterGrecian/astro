@@ -13,7 +13,9 @@ Runs on the host the ULN2003 board is wired to. IN1-4 = GPIO17, 27, 22, 23
 supply, board + to that supply, not to the Pi. Uses lgpio because eclipticam is a
 Pi 5, where pigpio does not work. Began as electronics bench/stepper/hq16mv.
 
--r leaves horizontal where it is, so +30 becomes -30. It prints the angle every
+-r leaves horizontal where it is, so +30 becomes -30. It refuses to move while
+the HQ16 is taking its night frames (--force overrides), and stops an
+oscillation at the end of a swing if they start. It prints the angle every
 5 seconds as it goes. Ctrl-C stops and keeps the position.
 The position is dead reckoning: a stall or a shaft turned by hand is unseen.
 """
@@ -23,6 +25,7 @@ import fcntl
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -43,6 +46,7 @@ TOP_SPEED = 14.0   # deg/s; 6 ms per half-step is the fastest pace proven on swe
 
 REVERSED = os.path.join(os.path.dirname(STATE), "hq16mv.reversed")  # exists = reversed
 SPEED = os.path.join(os.path.dirname(STATE), "hq16mv.speed")
+NIGHT_UNIT = "eclipticam-hq16-night"
 REPORT_S = 5       # print the angle this often while moving
 
 
@@ -123,6 +127,12 @@ def speed():
         return 1.0
 
 
+def capturing():
+    """True while the HQ16 is exposing, when moving it would spoil frames."""
+    return subprocess.run(["systemctl", "is-active", "--quiet", NIGHT_UNIT],
+                          check=False).returncode == 0
+
+
 def direction():
     return "reversed" if os.path.exists(REVERSED) else "normal"
 
@@ -174,6 +184,8 @@ def main():
                     help="toggle which way is positive (remembered)")
     ap.add_argument("-m", "--max-speed", type=float, metavar="DEG_PER_S",
                     help="set the speed in degrees per second (remembered; 1 until set)")
+    ap.add_argument("--force", action="store_true",
+                    help="move even while the HQ16 is taking night frames")
     args = ap.parse_args()
     if len(sys.argv) == 1:
         return status()
@@ -219,6 +231,11 @@ def main():
               "put it at horizontal and run hq16mv -s", file=sys.stderr)
         return 1
 
+    if capturing() and not args.force:
+        print("the HQ16 is taking night frames, so not moving it (--force overrides)",
+              file=sys.stderr)
+        return 1
+
     ms = 360 / STEPS_PER_TURN / speed() * 1000
     chip = open_header()
     if chip is None:
@@ -241,6 +258,10 @@ def main():
     try:
         way = sign()  # fixed for the whole run
         for n, angle in enumerate(legs):
+            if n and not args.force and capturing():
+                print("the HQ16 has started its night frames, so stopping here")
+                code = 1
+                break
             target = state["zero"] + round(way * angle * STEPS_PER_TURN / 360)
             move(chip, state, target, ms)
             if n and n % 2 == 0:
