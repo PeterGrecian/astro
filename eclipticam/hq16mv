@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Point the HQ16: turn its 28BYJ-48 to an angle from horizontal.
+
+    hq16mv             show the angle and the settings
+    hq16mv 60          go to 60 degrees from horizontal
+    hq16mv 30 80 100   go to 30, then 100 times to 80 and back to 30
+    hq16mv -m 2        set the speed to 2 degrees per second, and remember it
+    hq16mv -s          call the present position horizontal (0), move nothing
+    hq16mv -r          swap which way is positive, and remember it; move nothing
+
+Runs on the host the ULN2003 board is wired to. IN1-4 = GPIO17, 27, 22, 23
+(pins 11, 13, 15, 16), board - to a ground pin (14) and to the - of its own 5 V
+supply, board + to that supply, not to the Pi. Uses lgpio because eclipticam is a
+Pi 5, where pigpio does not work. Began as electronics bench/stepper/hq16mv.
+
+-r leaves horizontal where it is, so +30 becomes -30. It prints the angle every
+5 seconds as it goes. Ctrl-C stops and keeps the position.
+The position is dead reckoning: a stall or a shaft turned by hand is unseen.
+"""
+import argparse
+import datetime
+import fcntl
+import json
+import os
+import signal
+import sys
+import threading
+import time
+
+STATE_DIR = os.path.expanduser("~/.local/state")
+os.makedirs(STATE_DIR, exist_ok=True)
+os.environ.setdefault("LG_WD", STATE_DIR)  # else lgpio drops its pipe in the cwd
+
+import lgpio  # noqa: E402
+
+STATE = os.path.join(STATE_DIR, "hq16mv.json")
+PINS = [17, 27, 22, 23]  # IN1, IN2, IN3, IN4
+MASKS = [0b0001, 0b0011, 0b0010, 0b0110, 0b0100, 0b1100, 0b1000, 0b1001]  # bit 0 = IN1
+STEPS_PER_TURN = 4096  # half-steps, nominal; many 28BYJ-48 are really about 4076
+
+LIMIT = 90.0       # degrees either side of horizontal
+TOP_SPEED = 14.0   # deg/s; 6 ms per half-step is the fastest pace proven on sweeps
+
+REVERSED = os.path.join(os.path.dirname(STATE), "hq16mv.reversed")  # exists = reversed
+SPEED = os.path.join(os.path.dirname(STATE), "hq16mv.speed")
+REPORT_S = 5       # print the angle this often while moving
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+def save(state):
+    with open(STATE + ".new", "w") as f:
+        json.dump(state, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(STATE + ".new", STATE)
+
+
+def open_header():
+    """The gpiochip behind the 40-pin header; its number varies by Pi and kernel."""
+    for n in range(16):
+        try:
+            chip = lgpio.gpiochip_open(n)
+        except lgpio.error:
+            continue
+        if lgpio.gpio_get_chip_info(chip)[3].startswith(("pinctrl-rp1", "pinctrl-bcm")):
+            return chip
+        lgpio.gpiochip_close(chip)
+    return None
+
+
+def move(chip, state, target, ms):
+    """Step to target. pos % 8 is always the coil pattern last energised."""
+    lgpio.group_claim_output(chip, PINS, [0, 0, 0, 0])
+    try:
+        lgpio.group_write(chip, PINS[0], MASKS[state["pos"] % 8])
+        time.sleep(0.05)
+        direction = 1 if target > state["pos"] else -1
+        start = time.monotonic()
+        for done in range(abs(target - state["pos"])):
+            state["pos"] += direction
+            lgpio.group_write(chip, PINS[0], MASKS[state["pos"] % 8])
+            wait = start + (done + 1) * ms / 1000 - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        time.sleep(0.05)
+    finally:
+        lgpio.group_write(chip, PINS[0], 0)
+        lgpio.group_free(chip, PINS[0])
+
+
+def degrees(state):
+    return (state["pos"] - state["zero"]) * 360 / STEPS_PER_TURN
+
+
+def sign():
+    """What turns our angle into motor direction."""
+    return 1 if os.path.exists(REVERSED) else -1
+
+
+def toggle():
+    if os.path.exists(REVERSED):
+        os.remove(REVERSED)
+    else:
+        open(REVERSED, "w").close()
+
+
+def angle_now(state):
+    return sign() * degrees(state) + 0.0
+
+
+def speed():
+    try:
+        with open(SPEED) as f:
+            return float(f.read())
+    except FileNotFoundError:
+        return 1.0
+
+
+def direction():
+    return "reversed" if os.path.exists(REVERSED) else "normal"
+
+
+def take_lock():
+    """The open lock file, or None while another hq16mv is moving."""
+    lock = open(STATE + ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return None
+    return lock
+
+
+def status():
+    state = load()
+    if state is None:
+        where = horizontal = "not set (put it at horizontal and run hq16mv -s)"
+    else:
+        if not state["moving"]:
+            where = f"{angle_now(state):.1f} deg"
+        elif take_lock() is None:
+            where = f"moving now, {angle_now(state):.1f} deg within the last {REPORT_S} s"
+        else:
+            where = "unknown, the last move was cut off (hq16mv -s at horizontal)"
+        horizontal = f"motor step {state['zero']}"
+        if "zero_at" in state:
+            when = datetime.datetime.fromisoformat(state["zero_at"]).astimezone()
+            horizontal += f", set {when:%d %b %Y %H:%M}"
+    print(f"position:   {where}\ndirection:  {direction()}\nhorizontal: {horizontal}\n"
+          f"speed:      {speed():g} deg/s")
+    return 0
+
+
+def report(state, done):
+    while not done.wait(REPORT_S):
+        print(f"{angle_now(state):.1f}", flush=True)
+        save({**state, "moving": True})  # so status can say where it is
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("angles", nargs="*", type=float, metavar="angle",
+                    help="degrees from horizontal; or FROM TO TIMES to oscillate")
+    ap.add_argument("-s", "--set", action="store_true",
+                    help="set the present position as horizontal")
+    ap.add_argument("-r", "--reverse", action="store_true",
+                    help="toggle which way is positive (remembered)")
+    ap.add_argument("-m", "--max-speed", type=float, metavar="DEG_PER_S",
+                    help="set the speed in degrees per second (remembered; 1 until set)")
+    args = ap.parse_args()
+    if len(sys.argv) == 1:
+        return status()
+    route, times = args.angles, 0
+    if len(route) == 3:
+        times = route.pop()
+        if times < 1 or times != int(times):
+            ap.error("the number of times must be a whole number, 1 or more")
+        times = int(times)
+    elif len(route) > 1:
+        ap.error("give one angle, or FROM TO TIMES")
+    for angle in route:
+        if not -LIMIT <= angle <= LIMIT:
+            ap.error(f"{angle:g} is outside -{LIMIT:g} to {LIMIT:g} degrees")
+    if args.max_speed is not None and not 0 < args.max_speed <= TOP_SPEED:
+        ap.error(f"max speed must be above 0 and at most {TOP_SPEED:g} deg/s")
+
+    lock = take_lock()  # held until exit
+    if lock is None:
+        print("hq16mv is already moving it", file=sys.stderr)
+        return 1
+
+    state = load()
+    if args.set:
+        pos = state["pos"] if state else 0
+        state = {"pos": pos, "zero": pos, "moving": False,
+                 "zero_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        save(state)
+        print("horizontal set here")
+    if args.reverse:
+        toggle()
+        print("direction " + direction()
+              + (f", now at {angle_now(state):.1f} deg" if state else ""))
+    if args.max_speed is not None:
+        with open(SPEED + ".new", "w") as f:
+            f.write(f"{args.max_speed}\n")
+        os.replace(SPEED + ".new", SPEED)
+        print(f"speed {args.max_speed:g} deg/s")
+    if not route:
+        return 0
+    if state is None or state["moving"]:
+        print("position unknown (never set, or a move was cut off): "
+              "put it at horizontal and run hq16mv -s", file=sys.stderr)
+        return 1
+
+    ms = 360 / STEPS_PER_TURN / speed() * 1000
+    chip = open_header()
+    if chip is None:
+        print("no GPIO header found (are you in the gpio group?)", file=sys.stderr)
+        return 1
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    legs = route[:1] + (route[1:] + route[:1]) * times
+    took = sum(abs(b - a) for a, b in zip([angle_now(state)] + legs, legs)) / speed()
+    if times:
+        print(f"{angle_now(state):.1f} -> {route[0]:g}, then {times} x to {route[1]:g} "
+              f"and back, {datetime.timedelta(seconds=round(took))}", flush=True)
+    else:
+        print(f"{angle_now(state):.1f} -> {route[0]:g} deg, {took:.0f} s", flush=True)
+    save({**state, "moving": True})
+    code = 0
+    done = threading.Event()
+    reporter = threading.Thread(target=report, args=(state, done), daemon=True)
+    reporter.start()
+    try:
+        way = sign()  # fixed for the whole run
+        for n, angle in enumerate(legs):
+            target = state["zero"] + round(way * angle * STEPS_PER_TURN / 360)
+            move(chip, state, target, ms)
+            if n and n % 2 == 0:
+                print(f"{n // 2} of {times} done", flush=True)
+    except KeyboardInterrupt:
+        code = 130
+    done.set()
+    reporter.join()
+    save(state)
+    lgpio.gpiochip_close(chip)
+    print(f"{'stopped' if code else 'now'} at {angle_now(state):.1f} deg")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
