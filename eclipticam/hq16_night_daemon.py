@@ -10,9 +10,11 @@ Writes Rice-compressed FITS to /var/lib/eclipticam-buffer/hq16/; a second
 instance of v3w_uploader.py (V3W_SUBCAM=hq16) drains it to the night tree.
 camera.json (eclipticam-hq16) is the single source of truth for params.
 """
+import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -27,6 +29,48 @@ CAMERA = "eclipticam-hq16"
 BUFFER_DIR = Path(os.environ.get("HQ_BUFFER_DIR",
                                  "/mnt/ssd/eclipticam-buffer/hq16"))
 BUFFER_MOUNT = Path(os.environ.get("HQ_BUFFER_MOUNT", "/mnt/ssd"))
+
+# hq16mv's state (eclipticam/hq16mv, the HQ16 stepper mount since 2026-12-29).
+# Read, never written, here. The angle is hq16mv's own dead reckoning:
+# angle_now() = sign() * (pos - zero) * 360 / STEPS_PER_TURN, sign() = +1 when
+# the .reversed flag exists, else -1. Keep these two in step with hq16mv.
+MOUNT_STATE = Path(os.environ.get("HQ16MV_STATE",
+                                  REPO.parent / ".local/state/hq16mv.json"))
+MOUNT_REVERSED = MOUNT_STATE.with_name("hq16mv.reversed")
+STEPS_PER_TURN = 4096
+
+
+def mount_cards(t0: float, t1: float) -> dict:
+    """FITS cards for the HQ16 mount during an exposure from t0 to t1 (unix s).
+
+    MOUNTST says how far to trust MOUNTPOS: ok, moving (the mount moved or was
+    mid-move during the exposure), lost (a move was cut off, so the position is
+    unknown), unset (hq16mv never zeroed) or unread (no readable state file).
+    """
+    src = ("hq16mv", "mount angle source: hq16mv state, dead-reckoned")
+    try:
+        st = json.loads(MOUNT_STATE.read_text())
+        mtime = MOUNT_STATE.stat().st_mtime
+    except FileNotFoundError:
+        return {"MOUNTST": ("unset", "HQ16 mount: hq16mv never zeroed"), "MOUNTSRC": src}
+    except (OSError, ValueError):
+        return {"MOUNTST": ("unread", "HQ16 mount: hq16mv state unreadable"), "MOUNTSRC": src}
+    sign = 1 if MOUNT_REVERSED.exists() else -1
+    angle = sign * (st["pos"] - st["zero"]) * 360 / STEPS_PER_TURN + 0.0
+    if st.get("moving"):
+        # hq16mv rewrites the file every 5 s while it moves; a stale moving
+        # flag means the move was cut off (power, kill) and pos is unknown.
+        status = "moving" if time.time() - mtime < 30 else "lost"
+    else:
+        status = "moving" if mtime > t0 - 2 else "ok"
+    cards = {
+        "MOUNTPOS": (round(angle, 2), "HQ16 mount deg above horizontal (hq16mv)"),
+        "MOUNTST": (status, "HQ16 mount state during exposure"),
+        "MOUNTSRC": src,
+    }
+    if st.get("zero_at"):
+        cards["MOUNTZER"] = (st["zero_at"][:19], "UTC when hq16mv horizontal was set")
+    return cards
 
 
 def main() -> int:
@@ -64,6 +108,7 @@ def main() -> int:
         sample_bits=12,
         buffer_count=int(cap.get("buffer_count", 4)),
         buffer_mount=BUFFER_MOUNT,
+        extra_cards=mount_cards,
     )
     reason = run(cfg)
     if reason == "capture_failed":

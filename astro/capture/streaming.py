@@ -35,7 +35,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import math
 
@@ -137,6 +137,13 @@ class StreamingConfig:
     # by fluent-bit (ansible journal_ship_csv_tails). Rotated by rename to
     # .1 at FRAME_LOG_MAX_BYTES, which the tail follows. None = no log.
     frame_log: Optional[Path] = None
+    # Per-frame extra FITS cards from the camera's own daemon, for state
+    # this module knows nothing about (eclipticam HQ16's stepper mount,
+    # 2026-12-30). Called once per frame at arrival with the exposure's
+    # (start, end) unix seconds; returns {KEYWORD: (value, comment)}. An
+    # exception is logged once per kind and the frame is written without
+    # them: a broken extra must never stop capture. None = no extras.
+    extra_cards: Optional[Callable[[float, float], dict]] = None
 
 
 FRAME_LOG_MAX_BYTES = 1 << 20
@@ -192,6 +199,9 @@ class _BoxSensor:
         if now - self.at > self.MAX_AGE_S:
             return None, None
         return self.t, self.rh
+
+
+_extra_warned: set = set()
 
 
 def _cover_state(path: Path, exposure_start: float) -> Optional[str]:
@@ -321,7 +331,16 @@ def _capture_thread(cfg: StreamingConfig, picam2, q: queue.Queue,
         cover = (_cover_state(cfg.cover_state_file,
                               epoch_ms / 1000 - cfg.exposure_us / 1e6)
                  if cfg.cover_state_file else None)
-        q.put((epoch_ms, bayer, lp_cmd, lp_rep, lp_act, temp_c, cover))
+        extra = {}
+        if cfg.extra_cards is not None:
+            try:
+                extra = cfg.extra_cards(epoch_ms / 1000 - cfg.exposure_us / 1e6,
+                                        epoch_ms / 1000) or {}
+            except Exception as e:  # noqa: BLE001 - never stop capture for a header
+                if type(e).__name__ not in _extra_warned:
+                    _extra_warned.add(type(e).__name__)
+                    log.warning(f"extra_cards failed ({e!r}); frames carry no extras")
+        q.put((epoch_ms, bayer, lp_cmd, lp_rep, lp_act, temp_c, cover, extra))
         if sweep:
             arrived = lp_act is not None and abs(lp_act - lp_cmd) < 0.005
             sweep["good"] += arrived
@@ -359,7 +378,7 @@ def _compress_thread(cfg: StreamingConfig, q: queue.Queue,
 
     while not (stop.is_set() and q.empty()):
         try:
-            epoch_ms, bayer, lp_cmd, lp_rep, lp_act, temp_c, cover = q.get(timeout=1.0)
+            epoch_ms, bayer, lp_cmd, lp_rep, lp_act, temp_c, cover, extra = q.get(timeout=1.0)
         except queue.Empty:
             continue
         # Saturation guard: if the frame is bright enough to be daylight
@@ -438,6 +457,8 @@ def _compress_thread(cfg: StreamingConfig, q: queue.Queue,
                 h["BOXRH"] = (round(box_rh, 1), "enclosure relative humidity, %")
         if cover is not None:
             h["COVER"] = (cover, "lens cover during exposure (open/closed/moving)")
+        for key, card in extra.items():
+            h[key] = card
         h["ROWORDER"] = ("TOP-DOWN", "row 0 is sky-top / right-side up")
         h["MEAN"] = mean
         h["PER_S"] = per_s
