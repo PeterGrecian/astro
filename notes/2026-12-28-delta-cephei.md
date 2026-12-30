@@ -292,6 +292,18 @@ waveform is a softened sawtooth. In sound, that is more saxophone than
 clarinet. A clarinet's low notes are nearly a square wave, odd harmonics
 only; a saxophone's tone is rich in even harmonics too.
 
+In audio terms the harmonics are distortion, and engineers measure it as the
+harmonics' combined size against the fundamental's: here √(0.37² + 0.19²),
+about 42%. A hi-fi amplifier aims for less than a tenth of one percent, so
+Delta is in the territory of an overdriven guitar amplifier. The kind matches
+too: clipping that is symmetric adds odd harmonics and sounds harsh, while
+lopsided distortion adds even ones, the warm sound guitarists prize in valve
+amplifiers. Delta, with its strong second harmonic, is the warm kind. One
+caution: these harmonics are of the light, not of the pressure wave itself.
+Brightness depends steeply on temperature, so turning motion into light adds
+a little distortion of its own; but the star's measured velocities are
+lopsided too, so the distortion is in the motion as well.
+
 Why lopsided? Not because helium is slow to get its electrons back: in gas
 this hot and dense an atom loses and regains an electron in far less than a
 second, so the ionisation keeps pace with the motion. The cause is loudness.
