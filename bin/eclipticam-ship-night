@@ -135,7 +135,7 @@ while [ $# -gt 0 ]; do
     --host) shift; DST_HOST="${1:?--host needs USER@HOST}" ;;
     --addr) shift; DST_ADDR="${1:?--addr needs IP}" ;;
     --hints) hints; exit 0 ;;
-    -h|--help) sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -uo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown arg: $1 (try --help / --hints)" ;;
   esac
   shift
