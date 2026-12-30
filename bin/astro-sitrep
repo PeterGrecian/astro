@@ -102,6 +102,12 @@ for t in %(timers)s; do
 done
 echo '##SSD'
 ls /mnt/ssd/eclipticam-frames/night 2>/dev/null
+echo '##DF'
+df -P -B1 /mnt/ssd 2>/dev/null | awk 'NR==2 {print $2, $3, $4}'
+echo '##VERDICT'
+for f in /mnt/ssd/eclipticam-frames/night/*/.chunk-verdict.json; do
+  [ -s "$f" ] && echo "$(basename "$(dirname "$f")") $(head -c 2000 "$f")"
+done 2>/dev/null
 echo '##END'
 """
 
@@ -461,10 +467,43 @@ def build(nights_n: int, with_s3: bool) -> dict:
         tonight = (t - timedelta(hours=12)).date().isoformat()
         backlog = [n for n in ssd if n < tonight and not (SHIP_ROOT / n / ".shipped").exists()]
         ship_next = tim.get(("eclipticam", "eclipticam-ship-night.timer"), (None, None))[0]
-        if backlog:
+        # the Pi SSD's fill (12-30: it filled, 12-29's capture stopped short)
+        ssd_fill = None
+        try:
+            size, used, free = (int(x) for x in (ep.get("DF") or [""])[0].split())
+            ssd_fill = {"size_gb": round(size / 1e9), "used_gb": round(used / 1e9),
+                        "free_gb": round(free / 1e9), "pct": round(100 * (size - free) / size)}
+        except (ValueError, ZeroDivisionError):
+            pass
+        # the ship's own verdict per night still on the SSD (chunk-verdict JSON)
+        verdicts = {}
+        for line in ep.get("VERDICT", []):
+            n, _, js = line.partition(" ")
+            try:
+                d = json.loads(js)
+            except ValueError:
+                continue
+            keep = d.get("keep")
+            verdicts[n] = {"dark": d.get("dark"), "total": d.get("total"),
+                           "moon_kept": d.get("moon_kept"),
+                           "keep_min": None if keep is None else sum(b - a for a, b in keep) // 60}
+        hosts["eclipticam"]["ssd"] = ssd_fill
+        hosts["eclipticam"]["ship_verdicts"] = verdicts
+        if backlog or (ssd_fill and ssd_fill["pct"] >= 90):
+            note = f"{len(backlog)} night(s) on the Pi SSD not yet on bigstore"
+            if ssd_fill:
+                note += f"; SSD {ssd_fill['pct']}% full ({ssd_fill['free_gb']} GB free)"
+                if ssd_fill["free_gb"] < 1:
+                    note += " - FULL: capture stops"
+                elif ssd_fill["pct"] >= 90:
+                    note += " - capture stops when it fills"
+            kept = [f"{n[5:]} {v['keep_min']} min" for n, v in sorted(verdicts.items())
+                    if n in backlog and v["keep_min"] is not None]
+            if kept:
+                note += "; shipping " + ", ".join(kept) + " (rest cloudy, stays home)"
+            note += "; capped 5 MB/s"
             queued.append({"job": "ship-night", "host": "eclipticam", "nights": backlog,
-                           "due_utc": iso(ship_next),
-                           "note": f"{len(backlog)} night(s) on the Pi SSD not yet on bigstore"})
+                           "due_utc": iso(ship_next), "note": note, "ssd": ssd_fill})
     for h, p in hosts.items():
         nt = tim.get((h, "astro-sync.timer"), (None, None))[0]
         if nt:
@@ -479,7 +518,8 @@ def build(nights_n: int, with_s3: bool) -> dict:
         rev = None
     return {"schema": 1, "generated_utc": iso(t), "host": socket.gethostname().split(".")[0],
             "astro_rev": rev,
-            "hosts": [{"host": h, "reachable": p["ok"], **({} if p["ok"] else {"error": p.get("error")})}
+            "hosts": [{"host": h, "reachable": p["ok"], **({} if p["ok"] else {"error": p.get("error")}),
+                       **({k: p[k] for k in ("ssd", "ship_verdicts") if k in p})}
                       for h, p in hosts.items()],
             "sky_rule": {"clean_gate_min": {"clear": CLEAR_MIN, "partial": PARTIAL_MIN},
                          "note": "share_stacked is not a cloud measure; use sky"},
@@ -499,6 +539,10 @@ def human(sr: dict) -> str:
     for h in sr["hosts"]:
         if not h["reachable"]:
             L.append(f"  !! {h['host']} unreachable: {h.get('error')}")
+        sd = h.get("ssd")
+        if sd:
+            L.append(f"  {'!!' if sd['pct'] >= 90 else '  '} {h['host']} SSD {sd['pct']}% "
+                     f"({sd['free_gb']} of {sd['size_gb']} GB free)")
     L.append("\nRUNNING")
     for j in sr["running"] or []:
         what = " ".join(x for x in (j.get("camera"), j.get("night")) if x)
@@ -512,6 +556,8 @@ def human(sr: dict) -> str:
         what += f" {q['night']}" if q.get("night") else ""
         what += f" {len(q['nights'])} nights" if q.get("nights") else ""
         L.append(f"  {london(q.get('due_utc')):<9} {q['job']:<16} {what:<27} {q['host']}")
+        if q.get("job") == "ship-night" and q.get("note"):
+            L.append(f"            {q['note']}")
     L.append("\nRECENT  (status sky clean-min frames)")
     mark = {"ok": ".", "running": ">", "queued": "q", "failed": "X", "skipped": "-",
             "missing": "?"}
