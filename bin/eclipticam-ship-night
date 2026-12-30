@@ -186,7 +186,12 @@ fi
 # all_squash); -z compresses over the slow powerline; --partial resumes a killed
 # copy. The remote path is on muppet's real filesystem.
 RSYNC_SSH=(-e "ssh $SSH_OPTS")
-RSYNC_FLAGS=(-az --partial --info=stats2 --rsync-path="ionice -c3 rsync")  # muppet receiver idle IO
+# Bandwidth cap (Peter 2026-12-30): uncapped, the copy ran at ~10 MB/s and
+# swamped the bedroom eero's link to the rest of the network, which zog shares
+# and is latency-sensitive. ionice rations disk, not network. rsync's unit is
+# KiB/s; override with ECLIPTICAM_SHIP_BWLIMIT (0 = uncapped).
+BWLIMIT="${ECLIPTICAM_SHIP_BWLIMIT:-5000}"
+RSYNC_FLAGS=(-az --partial --info=stats2 --bwlimit="$BWLIMIT" --rsync-path="ionice -c3 rsync")  # muppet receiver idle IO
 
 # --- what survives freeing ---------------------------------------------
 # Freeing used to `rm -rf` the whole night dir. That reclaimed the space but

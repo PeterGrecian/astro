@@ -22,14 +22,16 @@ Chunks outside the judge's CSV entirely (it was not recording) are not in
 `keep`; callers must treat time outside [first, last] of the judge's chunks
 as keep too, so `span` gives that range.
 
-Moonlit stopgap (Peter's go, 2026-12-28): from night MOON_FROM (2026-10-18,
-astrocam's zenith repoint) a chunk whose median is KNOWN but fails the cut
-is still kept when the Moon is above the horizon at the chunk's middle.
+Moonlit stopgap (Peter's go 2026-12-28, tightened 12-30): from night
+MOON_FROM (2026-10-18, astrocam's zenith repoint) a chunk with the Moon above
+the horizon at its middle is judged against MOON_THR (15.5) instead of 16.5.
 Since the repoint, moonlit mist/haze pushes clear moonlit half-hours past
-16.5 (astro-brightness evidence: Heathrow-clear, moon up, 60% pass vs 82%
-moon down), so a fail with the Moon up is "can't judge", and can't judge is
-kept. Cover-shut (unknown) chunks are still not kept. `moon_kept` counts
-them. --no-moon gives the old verdict.
+16.5. Keeping every moon-up chunk (12-28) shipped full-moon nights whole,
+cloud included, and swamped the network (12-30). Against Heathrow METARs,
+astrocam, moon up, 10-18..12-21: 15.5 keeps 184/224 clear and 90/274 cloudy
+half-hours (16.5: 116 and 18; keep-all: all). Cover-shut (unknown) chunks
+are still not kept. `moon_kept` counts chunks kept only by the moon cut.
+--no-moon gives the plain 16.5 verdict.
 
 Usage:
   chunk-verdict NIGHT [--no-moon] [--judge astrocam] [--pad 1] [--thr 16.5]
@@ -46,6 +48,7 @@ from astro.process.brightness import (CHUNK_S, DARK_CHUNK_MAG,  # noqa: E402
 
 
 MOON_FROM = "2026-10-18"
+MOON_THR = 15.5
 
 
 def moon_up_chunks(cfg, chunks):
@@ -78,8 +81,9 @@ def verdict(night, judge="astrocam", pad=1, thr=DARK_CHUNK_MAG, moon=True):
     good = {c for c, m, d in rows if d}        # unknown median -> not kept (astro-storage's rule)
     moon_kept = set()
     if moon and night >= MOON_FROM:
-        failed = {c for c, m, d in rows if m is not None and not d}
-        moon_kept = moon_up_chunks(cfg, failed)
+        failed = {c: m for c, m, d in rows if m is not None and not d}
+        up = moon_up_chunks(cfg, set(failed))
+        moon_kept = {c for c in up if failed[c] >= MOON_THR}
         good |= moon_kept
     out["moon_kept"] = len(moon_kept)
     padded = {c + k for c in good for k in range(-pad, pad + 1)}
