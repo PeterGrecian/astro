@@ -43,7 +43,7 @@ def solve(cam, f):
     seg = detect_sources(sm, 5 * sd, n_pixels=6)
     n = 0 if seg is None else seg.nlabels
     t0 = int(os.path.basename(f).split(".")[0]) / 1000
-    T = dt.datetime.fromtimestamp(t0 + exp / 2, dt.timezone.utc)
+    T = dt.datetime.fromtimestamp(t0 - exp / 2, dt.timezone.utc)  # the stem is the END of the exposure
     tag = f"{cam} {T.astimezone(ZoneInfo("Europe/London")).strftime("%H:%M:%S")} src={n}"
     if n < 15:
         return print(tag, "too few sources", flush=True)

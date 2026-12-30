@@ -1,0 +1,43 @@
+{
+  "about": "HQ16 stepper mount (hq16mv, from 2026-12-29): what the mount SAYS (MOUNTPOS, hq16mv dead reckoning, approximate) against what the SKY says (plate solve, the truth). Peter 2026-12-30: 'the plate solve is the truth, the hq16mv setting is approximate; keep a mapping between the two.' One row per solved pointing. A new hq16mv zero (MOUNTZER) starts a new zero epoch: fit each epoch separately. Owner: astro-capture; solver astro scratch/hq16/solve_pointing.py (muppet).",
+  "columns": {
+    "night": "noon-rollover night date",
+    "frames": "epoch_ms stems solved (end of exposure)",
+    "mountpos_deg": "hq16mv angle above horizontal during the frames (header MOUNTPOS from 2026-12-30; before that read from hq16mv.json)",
+    "mountzer_utc": "when hq16mv horizontal was set (header MOUNTZER)",
+    "alt_deg": "solved altitude of the optical axis (centre of the full 2x2-binned frame), no refraction",
+    "az_deg": "solved azimuth, N=0 E=90",
+    "roll_deg": "image 'up' relative to local vertical",
+    "scale_arcsec_px": "binned 2x2 plate scale",
+    "alt_minus_mount_deg": "alt_deg - mountpos_deg"
+  },
+  "points": [
+    {
+      "night": "2026-12-29",
+      "frames": [
+        1798581633607,
+        1798582352329
+      ],
+      "frames_note": "mid-exposure 22:00:03 and 22:12:02 GMT; 2 of 4 tried solved (alt 35.06, 35.09); thin cloud, 110-344 sources. First pass mistook the stem for the exposure start (60 s late, 0.3 deg in az); corrected 12-30.",
+      "mountpos_deg": 40.0,
+      "mountpos_source": "hq16mv.json pos 0, zero 455 (455 half-steps x 360/4096 = 39.99); Peter issued 'hq16mv 40' after '70' on 12-29 ~17:08-17:12Z",
+      "mountzer_utc": "2026-12-29T17:04:10",
+      "alt_deg": 35.08,
+      "az_deg": 202.5,
+      "roll_deg": 5.7,
+      "scale_arcsec_px": 40.6,
+      "alt_minus_mount_deg": -4.92
+    }
+  ],
+  "fit": {
+    "zero_epoch_2026-12-29T17:04:10": {
+      "model": "alt = mountpos + offset (one point: offset only; scale assumed 1.0)",
+      "offset_deg": -4.9,
+      "notes": "One point cannot split a zero offset from a scale error (0.875). Next: a clear night at another hq16mv angle. NOTE hq16mv's state was stashed away by the dotfiles sync 2026-12-30 ~12:16Z; if it is restored from that stash this epoch continues, if re-zeroed a new epoch starts."
+    }
+  },
+  "first_steered_night": {
+    "night": "2026-12-29",
+    "notes": "First night of vertical steering (Peter). Moves: zero set 17:04Z at hq16mv 0 (claimed horizontal), 'hq16mv 70' ~17:08Z, 'hq16mv 40' by 17:12Z, then still all night. Capture: HQ16 frames from 17:15 GMT (a work light saturated it 17:11-17:15), until the SSD filled at 22:12 GMT; ~13 frames in the 22:00-22:12 clear spell, nothing after. Frames carry no MOUNTPOS header (added 12-30)."
+  }
+}
