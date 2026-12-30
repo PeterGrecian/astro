@@ -30,8 +30,12 @@ import sys
 import threading
 import time
 
-STATE_DIR = os.path.expanduser("~/.local/state")
-os.makedirs(STATE_DIR, exist_ok=True)
+# Not ~/.local/state on eclipticam: that is inside the dotfiles checkout there,
+# and ansible's dotfiles sync stashed the position away on 2026-12-30.
+STATE_DIR = "/var/lib/eclipticam"
+if not os.access(STATE_DIR, os.W_OK):
+    STATE_DIR = os.path.expanduser("~/.local/state")
+    os.makedirs(STATE_DIR, exist_ok=True)
 os.environ.setdefault("LG_WD", STATE_DIR)  # else lgpio drops its pipe in the cwd
 
 import lgpio  # noqa: E402
@@ -59,6 +63,8 @@ def load():
 
 
 def save(state):
+    """Write the state, with the angle worked out for hq16_night_daemon to read."""
+    state = {**state, "angle": round(angle_now(state), 3)}
     with open(STATE + ".new", "w") as f:
         json.dump(state, f)
         f.flush()
@@ -217,6 +223,8 @@ def main():
         print("horizontal set here")
     if args.reverse:
         toggle()
+        if state:
+            save(state)  # its angle has changed sign
         print("direction " + direction()
               + (f", now at {angle_now(state):.1f} deg" if state else ""))
     if args.max_speed is not None:
