@@ -35,7 +35,9 @@
 #    history down to the safety window. See RETAIN_NAMES.
 #  * SAFETY WINDOW. The most-recent KEEP_NIGHTS nights stay on the SSD as a
 #    rolling local hot copy even after they've landed on bs; only verified nights
-#    OLDER than the window get trashed.
+#    OLDER than the window get trashed. The window gives way to space: while the
+#    SSD would have under MIN_FREE_GB (35) free, its oldest night is released
+#    (never the newest), so capture never stops for want of room.
 #  * FREE ONLY WHAT'S PROVABLY RETAINED. Freeing removes the local bulk data,
 #    reached ONLY after that night byte-verifies on bs. bs (5.5T) is the retained
 #    copy — that's what satisfies the "never destroy the last copy" rule here.
@@ -57,7 +59,8 @@
 #                         [--host USER@HOST] [--addr IP]
 #     --go        actually copy + trash (default: dry-run)
 #     --all-chunks ship every frame (no cloud verdict)
-#     --keep N    retain the N most-recent nights on the SSD (default 3)
+#     --keep N    retain UP TO the N most-recent nights on the SSD (default 3)
+#     --min-free G  release the oldest of those while under G GB free (default 35)
 #     --host      ssh target for muppet (default peter@muppet.local)
 #     --addr      stable IP for muppet, used instead of the hostname if given
 #                 (mDNS can hand back a flaky link-local v6 — mirrors ship-astro-data)
@@ -76,6 +79,7 @@ DST_ROOT="/mnt/bigstore/astro-data/eclipticam-frames/night"   # path ON muppet
 DST_HOST="peter@muppet.local"
 DST_ADDR="192.168.0.10"      # muppet's stable LAN IP (see LOCALCLAUDE/resolve-host)
 KEEP_NIGHTS=3
+MIN_FREE_GB="${ECLIPTICAM_SHIP_MIN_FREE_GB:-35}"   # window shrinks below this (2026-12-30)
 GO=0
 CHUNKS=1      # ship only frames in astrocam's dark 30-min chunks (Peter, 2026-12-14)
 
@@ -125,6 +129,7 @@ while [ $# -gt 0 ]; do
     --go) GO=1 ;;
     --all-chunks) CHUNKS=0 ;;
     --keep) shift; KEEP_NIGHTS="${1:?--keep needs N}" ;;
+    --min-free) shift; MIN_FREE_GB="${1:?--min-free needs GB}" ;;
     --src) shift; SRC_ROOT="${1:?--src needs DIR}" ;;
     --dst) shift; DST_ROOT="${1:?--dst needs DIR}" ;;
     --host) shift; DST_HOST="${1:?--host needs USER@HOST}" ;;
@@ -181,6 +186,24 @@ keep_n="$KEEP_NIGHTS"
 if [ "$keep_n" -gt 0 ]; then
   for n in "${NIGHTS[@]:(-$keep_n)}"; do PROTECTED["$n"]=1; done
 fi
+
+# SPACE-DRIVEN WINDOW (Peter, 2026-12-30). 3 winter nights at ~25G each, plus
+# tonight's capture, plus a night in flight, is more than the 109G SSD: on
+# 12-29 the disk hit 100% and capture stopped at 7.7G. So the window is "up to
+# KEEP_NIGHTS": while the SSD would have less than MIN_FREE_GB free, release
+# the OLDEST protected night from the window (it still has to land + verify
+# before it is stripped, exactly as any other night). The newest night always
+# stays. Cost: a released night's cloudy-chunk frames go sooner, so a wrong
+# verdict on it can no longer be undone locally.
+avail_kb=$(df -Pk "$SRC_ROOT" | awk 'NR==2{print $4}')
+want_kb=$(( MIN_FREE_GB * 1024 * 1024 ))
+released=()
+while [ "${avail_kb:-0}" -lt "$want_kb" ] && [ "${#PROTECTED[@]}" -gt 1 ]; do
+  for n in "${NIGHTS[@]}"; do [ -n "${PROTECTED[$n]:-}" ] && break; done
+  unset 'PROTECTED[$n]'; released+=("$n")
+  avail_kb=$(( avail_kb + $(du -sk "$SRC_ROOT/$n" 2>/dev/null | cut -f1) ))
+done
+[ "${#released[@]}" -gt 0 ] && log "SSD under ${MIN_FREE_GB}G free: released ${released[*]} from the safety window (newest ${#PROTECTED[@]} kept)"
 
 # rsync over SSH. -a is safe here (files land owned by peter on muppet, no NFS
 # all_squash); -z compresses over the slow powerline; --partial resumes a killed
@@ -257,17 +280,26 @@ copied=0 freed=0
 # when the night is stripped. Products (top-level files) always ship. No
 # verdict (muppet down, no astrocam CSV/sky_mag): ship everything. The dropped
 # list is kept as .chunk-excluded.txt (shipped) with the verdict beside it.
-chunk_excludes() {   # night -> writes $SRC_ROOT/$night/.chunk-excluded.txt, echoes count
+# NOTHING HERE MAY NEED THE SSD TO HAVE ROOM (2026-12-30 deadlock): the verdict
+# and its stderr used to be written into the night dir first, so on a full SSD
+# both came out empty, every protected night was "held back", nothing shipped,
+# nothing freed, and the disk stayed full (12-26..12-29). Now the verdict lives
+# in a variable, the exclude list in RAM ($WORK), and the copies kept beside
+# the night (.chunk-verdict.json, .chunk-excluded.txt) are best-effort.
+WORK=$(mktemp -d -p /dev/shm "$SELF.XXXXXX" 2>/dev/null || mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+chunk_excludes() {   # night -> writes $WORK/<night>.excluded, echoes count
   local night="$1" v
-  v=$(ssh $SSH_OPTS "$SSH_TARGET" "cd ~/astro && .venv/bin/python bin/chunk-verdict '$night'" 2>"$SRC_ROOT/$night/.chunk-verdict.err") || v=""
-  printf '%s\n' "$v" > "$SRC_ROOT/$night/.chunk-verdict.json"
+  v=$(ssh $SSH_OPTS "$SSH_TARGET" "cd ~/astro && .venv/bin/python bin/chunk-verdict '$night'" 2>"$WORK/$night.err") || v=""
+  printf '%s\n' "$v" > "$WORK/$night.json"
+  { cp "$WORK/$night.json" "$SRC_ROOT/$night/.chunk-verdict.json" \
+    && cp "$WORK/$night.err" "$SRC_ROOT/$night/.chunk-verdict.err"; } 2>/dev/null || true
   # no answer at all (ssh or the tool failed) is not "no data": say so, so the
   # caller can hold the night back rather than ship it whole (12-15 did)
   python3 -c 'import json,sys; json.loads(sys.argv[1])' "$v" 2>/dev/null || { echo FAIL; return; }
-  python3 - "$SRC_ROOT/$night" "$v" <<'PYX'
+  python3 - "$SRC_ROOT/$night" "$v" "$WORK/$night.excluded" <<'PYX'
 import json, os, sys
-nd, v = sys.argv[1], sys.argv[2]
-out = os.path.join(nd, ".chunk-excluded.txt")
+nd, v, out = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     d = json.loads(v)
 except ValueError:
@@ -288,6 +320,7 @@ with open(out, "w") as fh:
     fh.write("".join("/" + e + "\n" for e in sorted(ex)))
 print(len(ex))
 PYX
+  cp "$WORK/$night.excluded" "$SRC_ROOT/$night/.chunk-excluded.txt" 2>/dev/null || true
 }
 
 for night in "${NIGHTS[@]}"; do
@@ -298,17 +331,17 @@ for night in "${NIGHTS[@]}"; do
     nex=$(chunk_excludes "$night")
     if [ "$nex" = FAIL ]; then
       if [ -n "${PROTECTED[$night]:-}" ]; then
-        log "  [$night] no chunk verdict ($(head -c 200 "$SRC_ROOT/$night/.chunk-verdict.err" 2>/dev/null | tr '\n' ' ')) — held back, retry next run"
+        log "  [$night] no chunk verdict ($(head -c 200 "$WORK/$night.err" 2>/dev/null | tr '\n' ' ')) — held back, retry next run"
         rc_any=1; continue
       fi
       log "  [$night] no chunk verdict and leaving the safety window — shipping all"
       nex=0
     fi
     if [ "${nex:-0}" -gt 0 ]; then
-      EXCL=(--exclude-from="$SRC_ROOT/$night/.chunk-excluded.txt")
-      log "  [$night] $nex frame(s) in cloudy chunks stay home ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["dark"], "/", d["total"], "dark,", d["judge"])' "$SRC_ROOT/$night/.chunk-verdict.json" 2>/dev/null))"
+      EXCL=(--exclude-from="$WORK/$night.excluded")
+      log "  [$night] $nex frame(s) in cloudy chunks stay home ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["dark"], "/", d["total"], "dark,", d["judge"])' "$WORK/$night.json" 2>/dev/null))"
     else
-      log "  [$night] chunk verdict: ship all ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("why") or "no cloudy chunk")' "$SRC_ROOT/$night/.chunk-verdict.json" 2>/dev/null || echo "no verdict"))"
+      log "  [$night] chunk verdict: ship all ($(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("why") or "no cloudy chunk")' "$WORK/$night.json" 2>/dev/null || echo "no verdict"))"
     fi
   fi
 
@@ -340,7 +373,7 @@ for night in "${NIGHTS[@]}"; do
 
   # 3. ship-and-free, but only outside the safety window
   if [ -n "${PROTECTED[$night]:-}" ]; then
-    log "  [$night] within safety window (newest $KEEP_NIGHTS) — kept local"
+    log "  [$night] within safety window (newest ${#PROTECTED[@]}) — kept local"
     continue
   fi
   # Already stripped on an earlier run? Nothing left to free; don't log it
