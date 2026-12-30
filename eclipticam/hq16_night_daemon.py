@@ -31,11 +31,18 @@ BUFFER_DIR = Path(os.environ.get("HQ_BUFFER_DIR",
 BUFFER_MOUNT = Path(os.environ.get("HQ_BUFFER_MOUNT", "/mnt/ssd"))
 
 # hq16mv's state (eclipticam/hq16mv, the HQ16 stepper mount since 2026-12-29).
-# Read, never written, here. The angle is hq16mv's own dead reckoning:
+# Read, never written, here. Since 2026-12-30 it lives in /var/lib/eclipticam
+# (it was in ~/.local/state, where the dotfiles sync stashed it away) and
+# carries "angle", hq16mv's own dead reckoning, which is used when present.
+# Fallback for a file without it (e.g. one restored from before):
 # angle_now() = sign() * (pos - zero) * 360 / STEPS_PER_TURN, sign() = +1 when
-# the .reversed flag exists, else -1. Keep these two in step with hq16mv.
+# the .reversed flag exists, else -1. Keep these in step with hq16mv.
+# HQ16MV_STATE is for tests only: hq16mv itself does not read it.
+_MOUNT_DIR = "/var/lib/eclipticam"
+if not os.access(_MOUNT_DIR, os.W_OK):      # the same fallback hq16mv makes
+    _MOUNT_DIR = os.path.expanduser("~/.local/state")
 MOUNT_STATE = Path(os.environ.get("HQ16MV_STATE",
-                                  REPO.parent / ".local/state/hq16mv.json"))
+                                  os.path.join(_MOUNT_DIR, "hq16mv.json")))
 MOUNT_REVERSED = MOUNT_STATE.with_name("hq16mv.reversed")
 STEPS_PER_TURN = 4096
 
@@ -55,8 +62,11 @@ def mount_cards(t0: float, t1: float) -> dict:
         return {"MOUNTST": ("unset", "HQ16 mount: hq16mv never zeroed"), "MOUNTSRC": src}
     except (OSError, ValueError):
         return {"MOUNTST": ("unread", "HQ16 mount: hq16mv state unreadable"), "MOUNTSRC": src}
-    sign = 1 if MOUNT_REVERSED.exists() else -1
-    angle = sign * (st["pos"] - st["zero"]) * 360 / STEPS_PER_TURN + 0.0
+    if "angle" in st:
+        angle = float(st["angle"])
+    else:
+        sign = 1 if MOUNT_REVERSED.exists() else -1
+        angle = sign * (st["pos"] - st["zero"]) * 360 / STEPS_PER_TURN + 0.0
     if st.get("moving"):
         # hq16mv rewrites the file every 5 s while it moves; a stale moving
         # flag means the move was cut off (power, kill) and pos is unknown.
