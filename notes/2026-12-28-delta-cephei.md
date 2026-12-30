@@ -90,6 +90,17 @@ surface moves nearly three million kilometres out and in. It does this because
 it is resonating with sound, as an organ pipe does. The brightness we measured
 is the outward sign of a standing sound wave inside it.
 
+That is a large movement: from smallest to largest, the radius changes by
+about a tenth. A plucked bass string swings sideways by perhaps a hundredth
+of its length, and even a loud organ pipe moves its air back and forth by a
+fraction of a millimetre in a pipe a metre or two long, a few
+hundred-thousandths of its length. By the standard of instruments the sound
+in Delta is extraordinarily loud, which matters for its shape (below). It is
+sound in the strict sense, a longitudinal wave: the gas moves in and out
+along the same line the wave travels, between centre and surface, as the air
+does in an organ pipe. A string's wave is transverse: the string moves
+sideways, across the direction the wave runs along it.
+
 As a note, one cycle in 5.366 days is a frequency of about 2.2 millionths of a
 hertz: 23 octaves below the lowest sound we can hear, and nearly 27 below
 middle C. Pythagoras's Music of the Spheres was a harmony of the planets'
