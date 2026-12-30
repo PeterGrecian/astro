@@ -41,7 +41,7 @@ from typing import Iterable
 
 from .config import CameraConfig
 from .nightdir import night_window
-from .state import load_state, state_path
+from .state import atomic_write_text, load_state, state_path
 
 
 # Match the daemon's per-camera CameraLoop in bin/astro-state: writes
@@ -115,9 +115,9 @@ def _update_pending(path: Path, log: logging.Logger, clear: Iterable[str] = (),
     data["pending_process"] = pending
     data["written_at_utc"] = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        path.write_text(json.dumps(data, indent=2))
+        atomic_write_text(path, json.dumps(data, indent=2))
     except OSError as e:
-        log.warning(f"state: cannot write {path}: {e}")
+        log.warning(f"state: cannot write {path} (old copy kept): {e}")
 
 
 def _reset_pending(state_path_: Path, flag: str, log: logging.Logger,

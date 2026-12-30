@@ -18,6 +18,7 @@ can choose whether to process or wait.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -76,11 +77,31 @@ def load_state(frames_root: Path, camera: str,
     return State(**json.loads(p.read_text()))
 
 
+def atomic_write_text(p: Path, text: str) -> None:
+    """Write `text` to `p` via a sibling temp file and os.replace, so a full
+    disk (ENOSPC) or a kill mid-write leaves the old file whole instead of
+    empty (12-30: the eclipticam SSD filled and zeroed v3w's state.json, so
+    the night was never seen as pending). Raises OSError; the temp is removed."""
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def write_state(frames_root: Path, state: State,
                 when: datetime | None = None) -> Path:
     p = state_path(frames_root, state.camera, when)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(state.to_json())
+    atomic_write_text(p, state.to_json())
     return p
 
 
