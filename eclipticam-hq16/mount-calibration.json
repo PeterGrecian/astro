@@ -58,6 +58,21 @@
       "roll_deg": 15.4,
       "scale_arcsec_px": 40.1,
       "alt_minus_mount_deg": -7.78
+    },
+    {
+      "night": "2026-12-31",
+      "frames": [
+        1798753059489
+      ],
+      "frames_note": "mid-exposure 21:37:09 GMT; 1 of 1 tried solved, 191 sources, in focus. Peter checked the camera is tight on its mount before this move.",
+      "mountpos_deg": 58.0,
+      "mountpos_source": "hq16mv after Peter's move 50 -> 58 at 21:35:34-21:35:43Z 12-31",
+      "mountzer_utc": "2026-12-29T17:04:10",
+      "alt_deg": 49.71,
+      "az_deg": 208.29,
+      "roll_deg": 16.8,
+      "scale_arcsec_px": 40.1,
+      "alt_minus_mount_deg": -8.29
     }
   ],
   "fit": {
@@ -68,6 +83,12 @@
       "scale": 1.0085,
       "zero_deg": -5.25,
       "valid_until": "2026-12-31T21:17Z"
+    },
+    "after_shift_2026-12-31T21:17": {
+      "model": "alt = scale * mountpos + zero (two points, exactly determined)",
+      "scale": 0.936,
+      "zero_deg": -4.6,
+      "notes": "Points at 50 (42.22) and 58 (49.71), one frame each. Both follow the camera shift; MOUNTZER is unchanged, so select by time, not by MOUNTZER. The scale differs from 1.0085 before the shift, so do not extrapolate: solve at each new angle."
     }
   },
   "first_steered_night": {
