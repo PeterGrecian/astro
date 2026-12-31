@@ -70,8 +70,8 @@
   "black_level": 256,
   "black_level_notes": "IMX477 electronic zero in 12-bit LSB-aligned ADU (libcamera tuning 4096 at 16-bit). NOMINAL, not measured: cap the lens for a master dark.",
   "detrans": {
-    "v_frac_per_s": 0.0001849,
-    "angle_deg": 20.8,
+    "v_frac_per_s": 0.0001803,
+    "angle_deg": 1.1,
     "crop": [
       0.0,
       0.0,
@@ -79,7 +79,7 @@
       0.0
     ]
   },
-  "detrans_notes": "Measured 2026-11-13 (astro-hq16 #1083) on night 11-12 (epoch 5): star centroids matched between frames 10 min apart, 4 pairs 02-03 UTC, 7-22 matches each: (210.2, 79.9) binned px per 600 s, so 0.375 binned px/s = 1.849e-4 of the width per second, angle 20.8 deg (image x right, y down). The epoch-4 plate solve predicts 0.359 at 25.0 deg at the centre (22-29 deg across the field); the measurement wins. Pointing-dependent: re-measure after any move (a new position_index). crop is 0: no barrel to trim.",
+  "detrans_notes": "FOR hq16mv 58 (position_index 7, from 2026-12-31 21:35:43 UTC): 1.803e-4 of the width per second, angle 1.1 deg, computed from cammodel-2026-12-31.json as the median star motion over the field (field spread 0.353-0.379 binned px/s, -1.9..4.1 deg). Checked against 64 star matches over 120 s: 1.789e-4, 0.8 deg. The same calculation on the 11-12 model gives 1.848e-4 / 21.2, against 1.849e-4 / 20.8 measured. This is one value for all nights: rerunning an earlier night needs its own rate. EARLIER VALUE, 1.849e-4 / 20.8 deg, used until 2026-12-31: Measured 2026-11-13 (astro-hq16 #1083) on night 11-12 (epoch 5): star centroids matched between frames 10 min apart, 4 pairs 02-03 UTC, 7-22 matches each: (210.2, 79.9) binned px per 600 s, so 0.375 binned px/s = 1.849e-4 of the width per second, angle 20.8 deg (image x right, y down). The epoch-4 plate solve predicts 0.359 at 25.0 deg at the centre (22-29 deg across the field); the measurement wins. Pointing-dependent: re-measure after any move (a new position_index). crop is 0: no barrel to trim.",
   "distortion": {
     "k1": 0.0,
     "k2": 0.0
@@ -117,13 +117,13 @@
   "location_file": "location.json",
   "occlusion_file": null,
   "field_solve": {
-    "epoch": 4,
-    "utc": "2026-11-03T20:27:00Z",
-    "ra_deg": 326.03,
-    "dec_deg": -16.01,
-    "width_deg": 22.41,
-    "height_deg": 16.91,
-    "up_deg_e_of_n": -153.9,
-    "notes": "Centre/size/orientation of the HQ16 field from astro-hq16's plate solve (epoch 4, unchanged pointing into epoch 5 per astro-hq16 #1083). Fixed in alt-az, so bin/derot-annotate carries it to any night. Replace with the epoch-5 solve (#455)."
+    "epoch": 7,
+    "utc": "2026-12-31T21:39:09Z",
+    "ra_deg": 46.04,
+    "dec_deg": 13.83,
+    "width_deg": 22.37,
+    "height_deg": 16.86,
+    "up_deg_e_of_n": 1.0,
+    "notes": "Centre/size/orientation of the HQ16 field at hq16mv 58, solved on frame 1798753179481 (213 sources; utc is the true mid-exposure). Valid from 2026-12-31 21:35:43 UTC. Fixed in alt-az, so bin/derot-annotate carries it to any night, which is wrong for nights before that. Earlier value: epoch 4, 2026-11-03T20:27:00Z, ra 326.03 dec -16.01, 22.41 x 16.91, up -153.9."
   }
 }
