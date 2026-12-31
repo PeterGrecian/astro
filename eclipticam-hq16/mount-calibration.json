@@ -27,13 +27,31 @@
       "roll_deg": 5.7,
       "scale_arcsec_px": 40.6,
       "alt_minus_mount_deg": -4.92
+    },
+    {
+      "night": "2026-12-30",
+      "frames": [
+        1798679110065,
+        1798679409608
+      ],
+      "frames_note": "mid-exposure 01:04:40 and 01:09:39 GMT 12-31; 2 of 2 tried solved, both 55.29/205.47; clear, 343 and 327 sources, stars ~98 um out of focus (discs ~23 binned px).",
+      "mountpos_deg": 60.03,
+      "mountpos_source": "FITS MOUNTPOS, MOUNTST ok; Peter's move 40 -> 60 at 21:05:20-21:05:40Z 12-30",
+      "mountzer_utc": "2026-12-29T17:04:10",
+      "alt_deg": 55.29,
+      "az_deg": 205.47,
+      "roll_deg": 9.7,
+      "scale_arcsec_px": 40.25,
+      "alt_minus_mount_deg": -4.74
     }
   ],
   "fit": {
     "zero_epoch_2026-12-29T17:04:10": {
-      "model": "alt = mountpos + offset (one point: offset only; scale assumed 1.0)",
-      "offset_deg": -4.9,
-      "notes": "One point cannot split a zero offset from a scale error (0.875). Next: a clear night at another hq16mv angle. NOTE hq16mv's state was stashed away by the dotfiles sync 2026-12-30 ~12:16Z; if it is restored from that stash this epoch continues, if re-zeroed a new epoch starts."
+      "model": "alt = scale * mountpos + zero (two points, exactly determined)",
+      "offset_deg": -4.8,
+      "notes": "Second angle (12-30, 60.03) shows a zero offset, not a scale error: the offset is -4.91 at 40 and -4.74 at 60. offset_deg is their mean, for use with scale 1. Az moved 202.5 -> 205.5 and roll 5.7 -> 9.7 between the two, so take az and roll from the solve at each angle. The hq16mv state stashed away on 12-30 was restored with the same zero, so this epoch continues.",
+      "scale": 1.0085,
+      "zero_deg": -5.25
     }
   },
   "first_steered_night": {
