@@ -286,7 +286,11 @@ copied=0 freed=0
 # nothing freed, and the disk stayed full (12-26..12-29). Now the verdict lives
 # in a variable, the exclude list in RAM ($WORK), and the copies kept beside
 # the night (.chunk-verdict.json, .chunk-excluded.txt) are best-effort.
-WORK=$(mktemp -d -p /dev/shm "$SELF.XXXXXX" 2>/dev/null || mktemp -d)
+# NOT /dev/shm: logind's RemoveIPC (on by default) deletes everything peter owns
+# there when peter's last login session ends, and muppet's sitrep logs in and out
+# every 15 min. On 2026-12-31 09:16 that took $WORK mid-ship and 12-29 + 12-30
+# were held back. /tmp is a tmpfs here too, off the SSD, and logind leaves it be.
+WORK=$(mktemp -d -p /tmp "$SELF.XXXXXX") || die "cannot make a scratch dir in /tmp"
 trap 'rm -rf "$WORK"' EXIT
 chunk_excludes() {   # night -> writes $WORK/<night>.excluded, echoes count
   local night="$1" v
