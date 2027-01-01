@@ -73,6 +73,26 @@
       "roll_deg": 16.8,
       "scale_arcsec_px": 40.1,
       "alt_minus_mount_deg": -8.29
+    },
+    {
+      "night": "2026-12-31",
+      "frames": [
+        1798754676685,
+        1798759168965,
+        1798762762758,
+        1798766356595,
+        1798769950359,
+        1798770848744
+      ],
+      "frames_note": "Hold check: mid-exposure 22:04, 23:19, 00:19, 01:19, 02:19, 02:34 GMT; all 6 solved (84-509 sources). alt 49.70-49.73, az 208.33-208.42, no trend over 4.5 h. Values are means. The 21:37 solve straight after the move (row above) is 0.07 deg lower in az. 5 frames 03:19-04:49 did not solve (cloud, 23-42 sources).",
+      "mountpos_deg": 58.01,
+      "mountpos_source": "FITS MOUNTPOS, MOUNTST ok; not moved since 21:35:43Z 12-31",
+      "mountzer_utc": "2026-12-29T17:04:10",
+      "alt_deg": 49.72,
+      "az_deg": 208.36,
+      "roll_deg": 16.8,
+      "scale_arcsec_px": 40.2,
+      "alt_minus_mount_deg": -8.29
     }
   ],
   "fit": {
