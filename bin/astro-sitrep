@@ -460,7 +460,9 @@ def add_etas(cams: list[dict], running: list[dict], queued: list[dict],
 
     def by_clock(cam, night):
         day = datetime.fromisoformat(night + "T00:00:00+00:00") + timedelta(days=1)
-        past = [c for n, c in sorted(fin.get(cam, {}).items()) if n != night][-7:]
+        past = [c for n, c in sorted(fin.get(cam, {}).items()) if n != night]
+        # HQ16 waits for the ship, whose length changes week to week: recent only
+        past = past[-3:] if cam == "eclipticam-hq16" else past[-7:]
         e = later_median(past, (t - day).total_seconds() / 60)
         return e and day + timedelta(minutes=e), len(past), "finish times"
 
@@ -485,7 +487,7 @@ def add_etas(cams: list[dict], running: list[dict], queued: list[dict],
         k = (j.get("camera"), j.get("night"))
         if k in etas:
             j.update({x: etas[k][x] for x in ("eta_utc", "eta_basis", "eta_note") if x in etas[k]})
-        elif j["job"] == "dawn-publish":
+        elif j["job"] in ("dawn-publish", "after-ship-publish"):
             put(j, by_clock(*k))
 
 
@@ -632,6 +634,17 @@ def build(nights_n: int, with_s3: bool) -> dict:
             note += "; capped 5 MB/s"
             queued.append({"job": "ship-night", "host": "eclipticam", "nights": backlog,
                            "due_utc": iso(ship_next), "note": note, "ssd": ssd_fill})
+        # tonight's own transfer, then HQ16, which muppet processes only once its
+        # frames have landed (Peter, 2027-01-01: the queue should say so)
+        dawn = dawn_after("eclipticam-v3w", t)
+        if dawn and ship_next:
+            night = (dawn - timedelta(hours=12)).date().isoformat()
+            due = ship_next if ship_next > dawn else ship_next + timedelta(days=1)
+            queued.append({"job": "ship-night", "host": "eclipticam", "nights": [night],
+                           "due_utc": iso(due), "note": ""})
+            queued.append({"job": "after-ship-publish", "camera": "eclipticam-hq16",
+                           "night": night, "host": "muppet", "due_utc": None,
+                           "note": "starts once its frames have landed on bigstore"})
     for h, p in hosts.items():
         nt = tim.get((h, "astro-sync.timer"), (None, None))[0]
         if nt:
