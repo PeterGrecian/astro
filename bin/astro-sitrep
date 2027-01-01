@@ -418,6 +418,77 @@ def night_record(cam: str, expected: bool, night: str, cfg, runs: list[dict],
     return rec
 
 
+def later_median(past: list[float], now: float) -> float | None:
+    """Median of the past values still ahead of now: an estimate that moves on
+    as a run outlasts its predecessors, and is None once it outlasts them all."""
+    ahead = sorted(v for v in past if v > now)
+    return ahead[len(ahead) // 2] if ahead else None
+
+
+def add_etas(cams: list[dict], running: list[dict], queued: list[dict],
+             ledgers: dict, t: datetime) -> None:
+    """eta_utc on unfinished nights and jobs (Peter, 2027-01-01), from the ledger.
+    A run in its last phase: its start + how long recent ones took. Otherwise
+    (queued, or only the brightness phase going): the clock time recent nights
+    of that camera finished. Always with eta_basis; eta_utc None + eta_note
+    when it has outlasted every recent run. Finished nights carry ended_utc."""
+    dur: dict[tuple, list] = {}         # (camera, mode) -> minutes, oldest first
+    fin: dict[str, dict[str, float]] = {}   # camera -> night -> finish, min after the morning's 00:00Z
+    for led in ledgers.values():
+        for (cam, night), runs in led.items():
+            for r in runs:
+                a, b = parse_iso(r.get("started_utc")), parse_iso(r.get("ended_utc"))
+                if not a or not b or r.get("rc") or r.get("reason"):
+                    continue
+                m = (b - a).total_seconds() / 60
+                if m >= 3:              # shorter: nothing to do (gated, no frames)
+                    dur.setdefault((cam, r.get("mode")), []).append((a, m))
+                if r.get("mode") == "brightness":
+                    continue
+                try:
+                    day = datetime.fromisoformat(night + "T00:00:00+00:00") + timedelta(days=1)
+                except ValueError:
+                    continue
+                c = (b - day).total_seconds() / 60
+                if 0 < c < 1440:        # later: a backfill, not the night's own run
+                    fin.setdefault(cam, {})[night] = max(c, fin.get(cam, {}).get(night, 0))
+
+    def by_duration(cam, mode, start):
+        past = [m for _, m in sorted(dur.get((cam, mode), []))[-10:]]
+        e = later_median(past, (t - start).total_seconds() / 60)
+        return e and start + timedelta(minutes=e), len(past), "run lengths"
+
+    def by_clock(cam, night):
+        day = datetime.fromisoformat(night + "T00:00:00+00:00") + timedelta(days=1)
+        past = [c for n, c in sorted(fin.get(cam, {}).items()) if n != night][-7:]
+        e = later_median(past, (t - day).total_seconds() / 60)
+        return e and day + timedelta(minutes=e), len(past), "finish times"
+
+    def put(rec, est):
+        when, n, what = est
+        rec["eta_utc"] = iso(when) if when else None
+        rec["eta_basis"] = f"median of the last {n} {what}" if n else "no history"
+        if n and not when:
+            rec["eta_note"] = f"taking longer than all of the last {n}"
+
+    etas = {}
+    for c in cams:
+        for r in c["nights"]:
+            if r["status"] not in ("running", "queued"):
+                continue
+            last = (r.get("stages") or [{}])[-1]
+            st = parse_iso(last.get("started_utc")) if last.get("status") == "running" else None
+            put(r, by_duration(c["camera"], last.get("mode"), st)
+                if st and last.get("mode") != "brightness" else by_clock(c["camera"], r["night"]))
+            etas[c["camera"], r["night"]] = r
+    for j in running + queued:
+        k = (j.get("camera"), j.get("night"))
+        if k in etas:
+            j.update({x: etas[k][x] for x in ("eta_utc", "eta_basis", "eta_note") if x in etas[k]})
+        elif j["job"] == "dawn-publish":
+            put(j, by_clock(*k))
+
+
 def dawn_after(cam: str, t: datetime, alt_deg: float = -6.0) -> datetime | None:
     """Next time the Sun climbs through alt_deg (the dawn dispatch), 2-min steps."""
     try:
@@ -566,7 +637,11 @@ def build(nights_n: int, with_s3: bool) -> dict:
         if nt:
             queued.append({"job": "astro-sync", "host": h, "due_utc": iso(nt),
                            "note": "git pull of ~/astro"})
+    # a night being processed now is not also waiting
+    busy = {(j.get("camera"), j.get("night")) for j in running if j.get("night")}
+    queued = [q for q in queued if (q.get("camera"), q.get("night")) not in busy]
     queued.sort(key=lambda q: q.get("due_utc") or "9999")
+    add_etas(cams, running, queued, ledgers, t)
 
     try:
         rev = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
@@ -604,7 +679,8 @@ def human(sr: dict) -> str:
     for j in sr["running"] or []:
         what = " ".join(x for x in (j.get("camera"), j.get("night")) if x)
         L.append(f"  {j['job']:<18} {what:<27} {j['host']:<10} "
-                 f"{j['elapsed_s'] // 60:>4}m" + (f"  {j['step']}" if j.get("step") else ""))
+                 f"{j['elapsed_s'] // 60:>4}m" + (f"  {j['step']}" if j.get("step") else "")
+                 + (f"  done ~{london(j['eta_utc'])}" if j.get("eta_utc") else ""))
     if not sr["running"]:
         L.append("  (nothing)")
     L.append("\nQUEUED / DUE")
