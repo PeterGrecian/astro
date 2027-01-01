@@ -108,7 +108,7 @@
       "model": "alt = scale * mountpos + zero (two points, exactly determined)",
       "scale": 0.936,
       "zero_deg": -4.6,
-      "notes": "Points at 50 (42.22) and 58 (49.71), one frame each. Both follow the camera shift; MOUNTZER is unchanged, so select by time, not by MOUNTZER. The scale differs from 1.0085 before the shift, so do not extrapolate: solve at each new angle."
+      "notes": "Points at 50 (42.22) and 58 (49.71), one frame each. Both follow the camera shift; MOUNTZER is unchanged, so select by time, not by MOUNTZER. No frames exist between 21:10Z and 21:31Z 12-31, so this fit covers exactly camera.json position_index 7: from the first night stamped POSINDEX 7 (expected 2027-01-01) the header alone selects it; the 12-31 frames after 21:31Z still say POSINDEX 5 and need the UTC rule. The scale differs from 1.0085 before the shift, so do not extrapolate: solve at each new angle."
     }
   },
   "first_steered_night": {
