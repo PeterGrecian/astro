@@ -12,7 +12,7 @@ jd = np.array([dt.datetime.fromisoformat(R[k]["utc_mean"] + "+00:00").timestamp(
 D = lambda t, P: np.column_stack([np.ones_like(t)] + [g(2 * np.pi * j * (t - t0) / P) for j in (1, 2, 3) for g in (np.cos, np.sin)])
 Ps = np.arange(5.3, 5.43, .0001); P = Ps[np.argmin([((m[Q] - D(jd[Q], p) @ np.linalg.lstsq(D(jd[Q], p), m[Q], rcond=None)[0]) ** 2).sum() for p in Ps])]
 c = np.linalg.lstsq(D(jd[Q], P), m[Q], rcond=None)[0]; x = np.linspace(t0, t0 + P, 5001); tm = x[(D(x, P) @ c).argmin()]; print("P", round(P, 4), "nights", Q.sum(), "of", len(Q))
-plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 15, "text.color": "#E0E0E0", "axes.labelcolor": "#8E8E93", "xtick.color": "#8E8E93", "ytick.color": "#8E8E93"})
+plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 15, "text.color": "#FFFFFF", "axes.labelcolor": "#FFFFFF", "xtick.color": "#FFFFFF", "ytick.color": "#FFFFFF"})
 def ax_(w, h):
     f, a = plt.subplots(figsize=(w, h), dpi=130, facecolor="#000000"); a.set_facecolor("#000000"); a.grid(axis="y", color="#2C2C2E", lw=1); a.set_axisbelow(True); a.tick_params(length=0)
     [s.set_visible(False) for s in a.spines.values()]; a.set_ylim(4.25, 3.15); a.set_yticks([3.2, 3.4, 3.6, 3.8, 4.0, 4.2]); a.set_ylabel("Magnitude (brighter is up)"); return f, a
