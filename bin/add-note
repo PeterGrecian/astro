@@ -181,6 +181,7 @@ def provenance(fig: dict, meta: dict, card_path: Path) -> dict:
         taken: [2026-09-17, 2026-10-09] # or a span of nights
         nights: 9                       # optional, how many in the span
         field: 4.2° × 2.6°              # field of view, per figure only
+        stamp: false                    # per figure: no stamp line on the note's page
 
     Any of them set at the top of the card applies to every figure that
     does not set its own. The site falls back to the card's instrument, with
@@ -210,6 +211,8 @@ def provenance(fig: dict, meta: dict, card_path: Path) -> dict:
     # different sizes, and a chart has none.
     if fig.get("field"):
         out["field"] = str(fig["field"])
+    if fig.get("stamp") is False:
+        out["stamp"] = False
     return out
 
 

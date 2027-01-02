@@ -4,7 +4,6 @@ title: "Music of the Spheres is real: stars actually resonate with sound"
 subtitle: "Delta Cephei's brightness changes measured in Surbiton."
 instrument: astrocam
 date: 2026-12-28
-night: 2026-08-10
 camera: none
 taken: [2026-08-01, 2026-10-21]
 tags: [delta-cephei, cepheid, variable-star, photometry, astrocam, quests]
@@ -17,11 +16,12 @@ figures:
   - src: astro/notes/figs/2026-12-28-delta-cephei/pair.png
     taken: [2026-08-06, 2026-08-10]
     field: "3.5° × 3.5° each, 1° scale bar drawn in"
+    stamp: false
     caption: >
       On the left image Delta is similar to Zeta and on the right quite a bit dimmer.
   - src: astro/notes/figs/2026-12-28-delta-cephei/wide.png
     taken: [2026-08-06]
-    field: "68° × 42°, 10° scale bar drawn in"
+    field: "68° × 42°, approx 10° scale bar drawn in"
     caption: >
       Location of Delta Cephei in the images. The orange box is where the top
       images are from. It's about 30° from Polaris, and at midnight in August

@@ -50,18 +50,21 @@ for a, b in zip(CAS, CAS[1:]):
         v = (pos[b] - pos[a]) / np.hypot(*(pos[b] - pos[a])); dr.line([tuple(pos[a] + 16 * v), tuple(pos[b] - 16 * v)], fill=PALE, width=4)
 if "Schedar" in pos: dr.text(tuple(pos["Schedar"] + [-30, 62]), "Cassiopeia", fill=PALE, font=FB, anchor="lt")
 X, Y = S(DRA, DDE); off = np.array([X, Y]) - P(DRA, DDE); r = 13; dr.ellipse([X - r, Y - r, X + r, Y + r], outline=ORANGE, width=3)
-dr.text((X + 6, Y + 66), "Delta Cephei", fill=ORANGE, font=FB, anchor="lt"); print("  Delta at", np.round([X, Y]))
-h, c = 1.75, np.cos(np.radians(DDE)); t = np.linspace(-h, h, 40)              # the first picture's 3.5 deg field, north up
-edge = [(DRA + u / c, DDE + h) for u in t] + [(DRA + h / c, DDE - v) for v in t] + [(DRA - u / c, DDE - h) for u in t] + [(DRA - h / c, DDE + v) for v in t]
+dr.text((X + 6, Y + 44), "Delta Cephei", fill=ORANGE, font=FB, anchor="lt"); print("  Delta at", np.round([X, Y]))
+# the first picture's true frame: cep_crops.py's tangent plane, 3.5 deg square, north up, centred on RA 335.0 Dec 57.9 (between the three stars, NOT on Delta)
+cw = WCS(naxis=2); cw.wcs.crval = [335.0, 57.9]; cw.wcs.crpix = [1, 1]; cw.wcs.cdelt = [-1, 1]; cw.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+h = 1.75; t = np.linspace(-h, h, 40)
+edge = [tuple(cw.all_pix2world([q], 0)[0]) for q in [(u, h) for u in t] + [(h, -v) for v in t] + [(-u, -h) for u in t] + [(-h, v) for v in t]]
+print("  box corners", [tuple(np.round(P(*edge[k]) + off).astype(int)) for k in (0, 40, 80, 120)])
 dr.line([tuple(P(*q) + off) for q in edge] + [tuple(P(*edge[0]) + off)], fill=ORANGE, width=2)
 X, Y = P(0.0, 90.0); k = 12                                                     # the celestial pole
 dr.line([X - k, Y, X + k, Y], fill=ORANGE, width=3); dr.line([X, Y - k, X, Y + k], fill=ORANGE, width=3)
-dr.text((X - 22, Y + 18), "pole", fill=ORANGE, font=F)
+dr.text((X - 22, Y + 30), "pole", fill=ORANGE, font=F)
 dq = S(DRA, DDE); D0 = SkyCoord(DRA, DDE, unit="deg")                          # 10 degrees, from named stars 5-15 deg from Delta
 k10 = [10 * np.hypot(*(q - dq)) / D0.separation(SkyCoord(ra, de, unit="deg")).deg for _, ra, de, q in kept
        if 5 < D0.separation(SkyCoord(ra, de, unit="deg")).deg < 15]
 L = float(np.median(k10)); print("  px per 10 deg from", len(k10), "pairs:", np.round(k10))
-dr.line([30, H - 34, 30 + L, H - 34], fill=GREY, width=5); dr.text((30, H - 104), "10 degrees (at Delta)", fill=GREY, font=FB)
+dr.line([30, H - 34, 30 + L, H - 34], fill=GREY, width=5); dr.text((30, H - 104), "approx 10 deg", fill=GREY, font=FB)
 t = Time(int(os.path.basename(open(f"{d}/src").read().strip()).split(".")[0]) / 1000, format="unix")
 LAT, LON = 51.395, -0.303                                                       # Surbiton
 X, Y = P(t.sidereal_time("apparent", longitude=LON * u.deg).deg, LAT); k = 12   # the zenith
@@ -79,7 +82,7 @@ if os.path.exists(f"{d}/fgmask.npy"):                                           
     lab, nl = label(np.load(f"{d}/fgmask.npy") > 0.5)
     for i in range(1, nl + 1):
         if (lab == i).sum() < 2000: continue
-        cy, cx = center_of_mass(lab == i); name = "tree" if cx < W / 2 else "roof / eaves"
-        tx = min(max(cx - 40, 10), W - 20 - dr.textlength(name, font=FB)); ty = min(max(cy - 12, 10), H - 40)
+        cy, cx = center_of_mass(lab == i); name = "tree" if cx < W / 2 else "roof"
+        tx = min(max(cx - 40, 10), W - 20 - dr.textlength(name, font=FB)); ty = 10 if name == "tree" else min(max(cy - 12, 10), H - 40)   # tree: at the top, above it (Peter)
         dr.text((tx, ty), name, fill=GREEN, font=FB); print("  ", name, "at", round(cx), round(cy))
 im.save(out); print("wrote", out, im.size, "10 deg at Delta =", round(L), "px; Delta snapped by", np.round(off, 1))
