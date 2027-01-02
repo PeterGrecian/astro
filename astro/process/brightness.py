@@ -132,6 +132,22 @@ def sky_mag_for(cfg, night: str | None):
     return found
 
 
+def zero_point_scale(zp, zp_axis):
+    """Factor putting a night's signal on the axis night's sky_mag zero point.
+
+    The chart has one mag axis, the latest night's. A night taken with another
+    throughput (hq16's lens was stopped down 2026-12-29..2027-01-01) would read
+    wrong against it, so its curve moves to where the same sky would have sat.
+    1.0 when either night is uncalibrated or both share a zero point."""
+    if not zp or not zp_axis or zp == zp_axis:
+        return 1.0
+    k, k_ax = float(zp["mag_per_stop"]), float(zp_axis["mag_per_stop"])
+    if abs(k - k_ax) > 1e-6:
+        return 1.0      # not a plain shift in stops
+    return 2.0 ** (float(zp_axis["at_stops"]) - float(zp["at_stops"])
+                   + (float(zp_axis["mag"]) - float(zp["mag"])) / k)
+
+
 def mag_gridlines(ax, m0, s0, k, step=0.5, **grid_kw):
     """Rule the horizontal grid at round mag/arcsec^2, where the right-hand
     axis puts its ticks, not at whole bits (Peter, 2026-12-28). m0, s0, k are
@@ -667,12 +683,17 @@ def brightness_baselines(cfg, pedestal, night: str):
                     - timedelta(days=BASELINE_RECENT_DAYS - 1)).isoformat()
     ever, recent, n_ever, n_recent = {}, {}, 0, 0
     msb_pedestal = cfg.get("pedestal")
+    zp_night = sky_mag_for(cfg, night) if chart_zero(cfg)[1] == "black level" else None
     for n, path in find_night_csvs(cfg):
         if n < since or n > night:
             continue
         bins = _night_bins(str(path), path.stat().st_mtime, float(pedestal), msb_pedestal, raw_bits(cfg))
         if not bins:
             continue
+        # On `night`'s throughput, or a stopped-down lens counts as a dark sky.
+        z = zero_point_scale(sky_mag_for(cfg, n), zp_night)
+        if z != 1.0:
+            bins = {k: v * z for k, v in bins.items()}
         n_ever += 1
         for k, v in bins.items():
             ever[k] = min(ever.get(k, v), v)

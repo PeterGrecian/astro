@@ -39,7 +39,7 @@ from matplotlib.ticker import FuncFormatter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from astro.config import CameraConfig
-from astro.process.brightness import sky_mag_for, mag_gridlines
+from astro.process.brightness import sky_mag_for, mag_gridlines, zero_point_scale
 from astro.process.brightness import (sky_exposure_keep, brightness_baselines, chart_zero, darkest_anchor, notes_below,
                                       daylight_keep_mask, draw_baselines, excluded_spells,
                                       find_night_csvs, in_spells, lsb_align, night_exptime)
@@ -49,22 +49,6 @@ LONDON = ZoneInfo("Europe/London")
 
 # Brightest sky the chart shows, mag/arcsec^2 (top of the axis).
 SKY_MAG_TOP = 14.0
-
-def zero_point_scale(zp, zp_axis):
-    """Factor putting a night's signal on the axis night's sky_mag zero point.
-
-    The chart has one mag axis, the latest night's. A night taken with another
-    throughput (hq16's lens was stopped down 2026-12-29..2027-01-01) would read
-    wrong against it, so its curve moves to where the same sky would have sat.
-    1.0 when either night is uncalibrated or both share a zero point."""
-    if not zp or not zp_axis or zp == zp_axis:
-        return 1.0
-    k, k_ax = float(zp["mag_per_stop"]), float(zp_axis["mag_per_stop"])
-    if abs(k - k_ax) > 1e-6:
-        return 1.0      # not a plain shift in stops
-    return 2.0 ** (float(zp_axis["at_stops"]) - float(zp["at_stops"])
-                   + (float(zp_axis["mag"]) - float(zp["mag"])) / k)
-
 
 def load_curve(csv_path: Path, pedestal=None):
     """Returns (times_local, vals) where vals are floats from `mean`.
