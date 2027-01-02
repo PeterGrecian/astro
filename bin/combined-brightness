@@ -50,6 +50,22 @@ LONDON = ZoneInfo("Europe/London")
 # Brightest sky the chart shows, mag/arcsec^2 (top of the axis).
 SKY_MAG_TOP = 14.0
 
+def zero_point_scale(zp, zp_axis):
+    """Factor putting a night's signal on the axis night's sky_mag zero point.
+
+    The chart has one mag axis, the latest night's. A night taken with another
+    throughput (hq16's lens was stopped down 2026-12-29..2027-01-01) would read
+    wrong against it, so its curve moves to where the same sky would have sat.
+    1.0 when either night is uncalibrated or both share a zero point."""
+    if not zp or not zp_axis or zp == zp_axis:
+        return 1.0
+    k, k_ax = float(zp["mag_per_stop"]), float(zp_axis["mag_per_stop"])
+    if abs(k - k_ax) > 1e-6:
+        return 1.0      # not a plain shift in stops
+    return 2.0 ** (float(zp_axis["at_stops"]) - float(zp["at_stops"])
+                   + (float(zp_axis["mag"]) - float(zp["mag"])) / k)
+
+
 def load_curve(csv_path: Path, pedestal=None):
     """Returns (times_local, vals) where vals are floats from `mean`.
     Times are Europe/London datetimes. `pedestal` is passed through to
@@ -283,7 +299,10 @@ def run(args, cfg):
         # pedestal becomes ~0 stops, not a -10 clip artefact.
         e = exps.get(night_str)
         scale = ref_exp / e if (ref_exp and e and abs(e - ref_exp) > 0.5) else 1.0
-        signal = np.maximum((vals - pedestal) * scale, 0.5)
+        # Another sky_mag zero point (throughput) than the axis is drawn for.
+        zscale = (zero_point_scale(sky_mag_for(cfg, night_str), sky_mag_for(cfg, latest_night))
+                  if zero_label == "black level" else 1.0)
+        signal = np.maximum((vals - pedestal) * scale * zscale, 0.5)
         # Per-night dark-trough index, shown in the legend. Replaces the
         # clear/cloudy threshold line that used to be drawn here: the line
         # was the cut, this is the measurement it was cutting on, graded
@@ -292,6 +311,8 @@ def run(args, cfg):
         idx = f"{trough:.2f}" if trough is not None else "-"
         if scale != 1.0:
             idx += f" ({e:.3g} s subs, \u00d7{scale:.1f})"
+        if abs(math.log2(zscale)) > 0.01:
+            idx += f" (lens light \u00d7{zscale:.2g})"
         is_latest = night_str == latest_night and week_end is None
         is_ref = night_str in ref_set
         ref_note = ""
