@@ -47,8 +47,9 @@ star gives its name to the Cepheids. Henrietta Leavitt discovered the rule that
 brighter Cepheids vary slower, at Harvard College Observatory in 1912, by
 studying them in the Small Magellanic Cloud, where they are all about the same
 distance away. Using parallax to calibrate the relationship we have distance ≈
-√(period in days) × 10^(magnitude ÷ 5) × 62 light years. For Delta, with our own
-average brightness of magnitude 3.74, that gives about 800 light years. The
+√(period in days) × 10^(magnitude ÷ 5) × 62 light years. We measured an
+average brightness of about magnitude 3.74 which gives a distance of 800 light
+years. The
 accepted value is 890 light years.
 
 ## Stars resonate with sound
