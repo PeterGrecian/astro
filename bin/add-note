@@ -176,6 +176,7 @@ def provenance(fig: dict, meta: dict, card_path: Path) -> dict:
     2026-10-11), so a figure carries:
 
         camera: eclipticam-v3w          # an instrument slug or S3 sub-camera
+        camera: none                    # no name: the line under the title has it
         taken: 2026-10-09               # a night (the evening it began)
         taken: [2026-09-17, 2026-10-09] # or a span of nights
         nights: 9                       # optional, how many in the span

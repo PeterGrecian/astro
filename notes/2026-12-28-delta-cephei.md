@@ -5,7 +5,7 @@ subtitle: "Delta Cephei's brightness changes measured in Surbiton."
 instrument: astrocam
 date: 2026-12-28
 night: 2026-08-10
-camera: astrocam-v3
+camera: none
 taken: [2026-08-01, 2026-10-21]
 tags: [delta-cephei, cepheid, variable-star, photometry, astrocam, quests]
 source:
@@ -18,11 +18,7 @@ figures:
     taken: [2026-08-06, 2026-08-10]
     field: "3.5° × 3.5° each, 1° scale bar drawn in"
     caption: >
-      Delta Cephei near its brightest on 6 August and near its faintest on 10
-      August. Zeta and Epsilon Cephei do not change, and both pictures are
-      set to the same brightness by them. On the left image Delta is similar to
-      Zeta and on the right quite a bit dimmer. Each picture is 40 one-minute
-      frames added together.
+      On the left image Delta is similar to Zeta and on the right quite a bit dimmer.
   - src: astro/notes/figs/2026-12-28-delta-cephei/wide.png
     taken: [2026-08-06]
     field: "68° × 42°, 10° scale bar drawn in"
