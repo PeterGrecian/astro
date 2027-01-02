@@ -1,7 +1,7 @@
 ---
 id: 2026-12-28-delta-cephei
 title: "Music of the Spheres is real: stars actually resonate with sound"
-subtitle: "Delta Cephei, the classic Cepheid variable, measured in Surbiton."
+subtitle: "Delta Cephei's brightness changes measured in Surbiton."
 instrument: astrocam
 date: 2026-12-28
 night: 2026-08-10
@@ -20,10 +20,9 @@ figures:
     caption: >
       Delta Cephei near its brightest on 6 August and near its faintest on 10
       August. Zeta and Epsilon Cephei do not change, and both pictures are
-      set to the same brightness by them. It is just about possible to see that
-      Delta is brighter in the left picture than in the right one, taken 4 days
-      later. It is easier to see that on the left it is similar to Zeta,
-      and on the right not as bright as it. Each picture is 40 one-minute frames added together.
+      set to the same brightness by them. On the left image Delta is similar to
+      Zeta and on the right quite a bit dimmer. Each picture is 40 one-minute
+      frames added together.
   - src: astro/notes/figs/2026-12-28-delta-cephei/wide.png
     taken: [2026-08-06]
     field: "68° × 42°, 10° scale bar drawn in"
