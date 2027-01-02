@@ -26,19 +26,15 @@ figures:
       Location of Delta Cephei in the images. The orange box is where the top
       images are from. It's about 30° from Polaris, and at midnight in August
       it's high in the sky.
-  - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
-    taken: [2026-08-01, 2026-10-21]
-    nights: 49
-    caption: >
-      Every night's brightness, with each 5.365-day cycle laid on top of the
-      last. The rise is quick and the fade is slow. Hollow points are nights
-      too noisy to use, mostly cloud.
   - src: astro/notes/figs/2026-12-28-delta-cephei/nights.png
     taken: [2026-08-01, 2026-10-21]
     nights: 49
-    caption: >
-      The same nights in the order they happened, with the fitted cycle drawn
-      through them.
+    stamp: false
+  - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
+    taken: [2026-08-01, 2026-10-21]
+    nights: 49
+    stamp: false
+    caption: "All the cycles on top of each other"
 ---
 
 Delta Cephei changes from about half as bright as its neighbour Zeta Cephei
