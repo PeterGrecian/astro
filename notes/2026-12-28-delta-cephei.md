@@ -27,16 +27,9 @@ figures:
     taken: [2026-08-06]
     field: "68° × 42°, 10° scale bar drawn in"
     caption: >
-      Where Delta Cephei sits in the sky: the whole astrocam picture, 21
-      one-minute frames from 00:20 to 00:40 on 7 August, lined up on the stars
-      and added together, and matched to the star catalogue. The camera looks
-      north, up at the pole: the tree is on the left, the roof's eaves are at
-      the top right, and the zenith is just off the top.
-      Delta (orange) is in Cepheus, with Zeta and Epsilon just beside it; the
-      orange square is the 3.5° field of the first picture. Polaris and the
-      celestial pole are left of centre, and Cassiopeia's W is below Delta.
-      The 10° bar is measured from stars near Delta: this wide lens squeezes
-      the sky towards the edges, so the bar holds only near Delta.
+      Location of Delta Cephei in the images. The orange box is where the top
+      images are from. It's about 30° from Polaris, and at midnight in August
+      it's high in the sky.
   - src: astro/notes/figs/2026-12-28-delta-cephei/fold.png
     taken: [2026-08-01, 2026-10-21]
     nights: 49
