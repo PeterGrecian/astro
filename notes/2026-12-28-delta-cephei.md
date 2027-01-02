@@ -45,10 +45,11 @@ is 5.36621 days, so we are very close.
 ## The archetypal Cepheid variable
 
 In 1784 John Goodricke, in York, UK, first noticed the variability, and this
-star gives its name to the Cepheids. The slower a Cepheid expands and contracts, the more light
-it really gives out, so timing one tells you how far away it is. Henrietta
-Leavitt found that rule at Harvard College Observatory in 1912, from Cepheids
-in the Small Magellanic Cloud, and in 1923 Edwin Hubble used it to show that
+star gives its name to the Cepheids.
+Henrietta Leavitt discovered the rule that brighter Cepheids vary slower, at
+Harvard College Observatory in 1912, by studying them in the Small Magellanic
+Cloud, where they are all about the same distance away. In 1923 Edwin Hubble
+used it to show that
 Andromeda is a galaxy far outside our own. Our Cepheid, Delta, is about 890
 light years away. Andromeda is about 2.5 million, nearly 3,000 times further,
 so only the brightest Cepheids can be seen there, which vary more slowly: the
