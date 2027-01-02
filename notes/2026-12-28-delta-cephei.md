@@ -53,13 +53,6 @@ distance away. Using parallax to calibrate the relationship we have distance ≈
 average brightness of magnitude 3.74, that gives about 800 light years. The
 accepted value is 890 light years.
 
-Delta Cephei is a really good example. It is a star which is always above the horizon: once a day,
-passing below the pole due north, it is still about 20 degrees above the
-northern horizon, and at its highest, on the other side of the pole, it passes
-about 7 degrees from overhead. It never sets because it is only 31.5 degrees
-from the pole, and the pole stands 51.4 degrees up in Surbiton. It is easy to
-see by eye, and it has steady stars close by to compare it with.
-
 ## Stars resonate with sound
 
 Delta Cephei does not flicker. The whole star expands and contracts, from
