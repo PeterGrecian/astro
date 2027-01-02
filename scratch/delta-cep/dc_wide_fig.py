@@ -51,12 +51,12 @@ for a, b in zip(CAS, CAS[1:]):
 if "Schedar" in pos: dr.text(tuple(pos["Schedar"] + [-30, 62]), "Cassiopeia", fill=PALE, font=FB, anchor="lt")
 X, Y = S(DRA, DDE); off = np.array([X, Y]) - P(DRA, DDE); r = 13; dr.ellipse([X - r, Y - r, X + r, Y + r], outline=ORANGE, width=3)
 dr.text((X + 6, Y + 44), "Delta Cephei", fill=ORANGE, font=FB, anchor="lt"); print("  Delta at", np.round([X, Y]))
-# the first picture's true frame: cep_crops.py's tangent plane, 3.5 deg square, north up, centred on RA 335.0 Dec 57.9 (between the three stars, NOT on Delta)
-cw = WCS(naxis=2); cw.wcs.crval = [335.0, 57.9]; cw.wcs.crpix = [1, 1]; cw.wcs.cdelt = [-1, 1]; cw.wcs.ctype = ["RA---TAN", "DEC--TAN"]
-h = 1.75; t = np.linspace(-h, h, 40)
-edge = [tuple(cw.all_pix2world([q], 0)[0]) for q in [(u, h) for u in t] + [(h, -v) for v in t] + [(-u, -h) for u in t] + [(-h, v) for v in t]]
-print("  box corners", [tuple(np.round(P(*edge[k]) + off).astype(int)) for k in (0, 40, 80, 120)])
-dr.line([tuple(P(*q) + off) for q in edge] + [tuple(P(*edge[0]) + off)], fill=ORANGE, width=2)
+# the first picture's true frame, carried over by the three stars themselves: where cep_crops.py found them in its 840 px panel (6 August), and here.
+# (Its nominal centre is RA 335.0 Dec 57.9, but the stars sit ~30 px off their nominal places there, so the sky coordinates alone are not exact.)
+A = np.array([[135.3, 264.9, 1], [711.3, 308.6, 1], [583.1, 587.6, 1]]); Bx = np.array([[X, Y], S(332.714, 58.201), S(333.759, 57.045)])
+frame = np.array([[0, 0, 1], [840, 0, 1], [840, 840, 1], [0, 840, 1]]) @ np.linalg.solve(A, Bx)
+print("  box corners", np.round(frame).astype(int).tolist(), "sides", np.round(np.hypot(*(np.roll(frame, -1, 0) - frame).T)))
+dr.line([tuple(q) for q in frame] + [tuple(frame[0]), tuple(frame[1])], fill=ORANGE, width=2)
 X, Y = P(0.0, 90.0); k = 12                                                     # the celestial pole
 dr.line([X - k, Y, X + k, Y], fill=ORANGE, width=3); dr.line([X, Y - k, X, Y + k], fill=ORANGE, width=3)
 dr.text((X - 22, Y + 30), "pole", fill=ORANGE, font=F)
@@ -64,7 +64,7 @@ dq = S(DRA, DDE); D0 = SkyCoord(DRA, DDE, unit="deg")                          #
 k10 = [10 * np.hypot(*(q - dq)) / D0.separation(SkyCoord(ra, de, unit="deg")).deg for _, ra, de, q in kept
        if 5 < D0.separation(SkyCoord(ra, de, unit="deg")).deg < 15]
 L = float(np.median(k10)); print("  px per 10 deg from", len(k10), "pairs:", np.round(k10))
-dr.line([30, H - 34, 30 + L, H - 34], fill=GREY, width=5); dr.text((30, H - 104), "approx 10 deg", fill=GREY, font=FB)
+dr.line([30, H - 34, 30 + L, H - 34], fill=GREY, width=5); dr.text((30, H - 104), "approx 10°", fill=GREY, font=FB)
 t = Time(int(os.path.basename(open(f"{d}/src").read().strip()).split(".")[0]) / 1000, format="unix")
 LAT, LON = 51.395, -0.303                                                       # Surbiton
 X, Y = P(t.sidereal_time("apparent", longitude=LON * u.deg).deg, LAT); k = 12   # the zenith

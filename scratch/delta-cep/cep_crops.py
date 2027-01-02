@@ -49,8 +49,14 @@ if __name__ == "__main__":
         x0 = i % C * (S + 12); y0 = i // C * H; W.paste(Image.fromarray((v * 255).astype(np.uint8)).resize((S, S), Image.BICUBIC).convert("RGB"), (x0, y0))
         dr.text((x0 + 10, y0 + S + 12), cap, fill="#E0E0E0", font=F(36))
         if labels or i == 0:
-            for h, nm in ((DEL, "Delta"), (109492, "Zeta"), (109857, "Epsilon")):
-                x = (N / 2 - .5 - XI[h][0] * 3600 / AS) * U; y = (N / 2 - .5 - XI[h][1] * 3600 / AS) * U
-                dr.text((x0 + x, y0 + y + 34), nm, fill="#8E8E93", font=F(28), anchor="ma")
+            # as on dc_wide_fig.py's picture: ringed, name to the right; sizes are its 44/52 px scaled to this width (Peter 2027-01-02)
+            for h, nm, ring, ink, k, bold in ((DEL, "Delta Cephei", "#FF9500", "#FF9500", 38, "-Bold"), (109492, "Zeta", "#007AFF", "#E0E0E0", 32, ""), (109857, "Epsilon", "#007AFF", "#E0E0E0", 32, "")):
+                # the affine fit leaves the wide lens's distortion in, so a star sits up to ~15 tile px off its catalogue place: ring the star itself
+                xc = N / 2 - .5 - XI[h][0] * 3600 / AS; yc = N / 2 - .5 - XI[h][1] * 3600 / AS; near = np.hypot(gx - xc, gy - yc) < 25
+                py, px = np.unravel_index(np.argmax(np.where(near, gaussian_filter(np.nan_to_num(t), 2), -np.inf)), t.shape); c_ = np.hypot(gx - px, gy - py) < 8
+                wt = np.where(c_, np.clip(np.nan_to_num(t), 0, None), 0); x = ((wt * gx).sum() / wt.sum() + .5) * U; y = ((wt * gy).sum() / wt.sum() + .5) * U
+                print(f"  {cap}: {nm} at {x:.1f},{y:.1f} of {S}, {x - xc * U:+.0f},{y - yc * U:+.0f} from the catalogue place")
+                R = 34; dr.ellipse([x0 + x - R, y0 + y - R, x0 + x + R, y0 + y + R], outline=ring, width=3)
+                dr.text((x0 + x + R + 10, y0 + y), nm, fill=ink, font=ImageFont.truetype(f"/usr/share/fonts/truetype/dejavu/DejaVuSans{bold}.ttf", k), anchor="lm")
         L = 3600 / AS * U; dr.line([x0 + 24, y0 + S - 26, x0 + 24 + L, y0 + S - 26], fill="#E0E0E0", width=4); dr.text((x0 + 24 + L / 2, y0 + S - 34), "1°", fill="#E0E0E0", font=F(28), anchor="ms")
     W.save(sys.argv[1]); print(W.size)

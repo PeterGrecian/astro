@@ -22,10 +22,8 @@ figures:
   - src: astro/notes/figs/2026-12-28-delta-cephei/wide.png
     taken: [2026-08-06]
     field: "68° × 42°, approx 10° scale bar drawn in"
-    caption: >
-      Location of Delta Cephei in the images. The orange box is where the top
-      images are from. It's about 30° from Polaris, and at midnight in August
-      it's high in the sky.
+    stamp: false
+    caption: "Location of Delta Cephei in the sky"
   - src: astro/notes/figs/2026-12-28-delta-cephei/nights.png
     taken: [2026-08-01, 2026-10-21]
     nights: 49
